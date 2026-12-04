@@ -45,15 +45,15 @@ The server travels only as a text query parameter in the convention URI; no part
 await intent.open('napplet:print/open?server=nprofile1…');
 ```
 
-Admins can also share from the napplet: on the Printers tab, **Share…** opens a dialog with the NAP-INTENT URI and a public Kehto Paja link (`https://kehto.github.io/web/paja/`) for the connected server. Each can be selected or copied. If the host blocks the clipboard, Copy selects the text for a manual copy. Set `VITE_NAPPLET_POINTER` to the published napplet's naddr or nevent at build time so the link names this app; without it, Paja uses the recipient's installed `print` handler.
+Admins can also share from the napplet: on the Printers tab, **Share…** opens a dialog with the NAP-INTENT URI and a public Kehto Paja link (`https://kehto.github.io/web/paja/`) for the connected server. Each can be selected or copied. If the host blocks the clipboard, Copy selects the text for a manual copy. The link names the published napplet (`NAPPLET_NADDR` in `src/intent.ts`).
 
 To print the same Paja link from the server, run:
 
 ```bash
-bun run cli link --napplet naddr1…   # the napplet's published naddr or nevent
+bun run cli link
 ```
 
-It prints `https://kehto.github.io/web/paja/?intent=napplet%3Aprint%2Fopen%3Fserver%3Dnprofile1…&naddr=naddr1…`. Without `--napplet`, Paja uses the recipient's installed handler for `print`. Use `--paja <url>` to point at another Paja runtime, for example a local `http://127.0.0.1:5197/`. The command takes the same `--key-file` and `--relays` options as `pubkey`.
+It prints `https://kehto.github.io/web/paja/?intent=napplet%3Aprint%2Fopen%3Fserver%3Dnprofile1…&naddr=naddr1…`. Pass `--napplet <naddr|nevent>` to open a different build. Use `--paja <url>` to point at another Paja runtime, for example a local `http://127.0.0.1:5197/`. The command takes the same `--key-file` and `--relays` options as `pubkey`.
 
 ## Integrate
 

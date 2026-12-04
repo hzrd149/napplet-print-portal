@@ -9,6 +9,9 @@ export const PRINT_ARCHETYPE = 'print';
 export const PRINT_OPEN = 'napplet:print/open';
 /** Advertised payload parameter names, in order. */
 export const PRINT_OPEN_PARAMS = ['server'] as const;
+/** The published napplet (kind 35129, d `napplet-print-portal`) that Paja links open. */
+export const NAPPLET_NADDR =
+  'naddr1qvzqqqyf8ypzqfngzhsvjggdlgeycm96x4emzjlwf8dyyzdfg4hefp89zpkdgz99qy28wumn8ghj7un9d3shjtnyv9kh2uewd9hszyrhwden5te0dehhxarj9emkjmn9qyvhwumn8ghj7urewfsk66ty9enxjct5dfskvtnrdaksz9thwden5te0wfjkccte9ejxjar5duh8qatzqq2xuctswpkx2apdwpexjmn594cx7un5v9kqz6n332';
 /** The hosted Kehto Paja runtime. */
 export const PAJA_URL = 'https://kehto.github.io/web/paja/';
 

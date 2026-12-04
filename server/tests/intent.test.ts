@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { serverAddress } from '../../src/address.ts';
-import { intentServer, PAJA_URL, pajaIntentLink, PRINT_OPEN, printOpenUri } from '../../src/intent.ts';
+import { decode } from 'nostr-tools/nip19';
+import { intentServer, NAPPLET_NADDR, PAJA_URL, pajaIntentLink, PRINT_OPEN, printOpenUri } from '../../src/intent.ts';
 
 const pubkey = 'ab'.repeat(32);
 const nprofile = serverAddress({ pubkey, relays: ['wss://relay.example.com'] });
@@ -34,6 +35,13 @@ describe('napplet:print/open', () => {
       expect(decoded).not.toMatch(/[{}\[\]"]/);
       expect(() => JSON.parse(url.searchParams.get('intent')!)).toThrow();
     }
+  });
+
+  test('names the published napplet', () => {
+    const pointer = decode(NAPPLET_NADDR);
+    expect(pointer.type).toBe('naddr');
+    expect(pointer.data).toMatchObject({ kind: 35129, identifier: 'napplet-print-portal' });
+    expect(new URL(pajaIntentLink(pubkey, NAPPLET_NADDR)).searchParams.get('naddr')).toBe(NAPPLET_NADDR);
   });
 
   test('builds the queried convention URI', () => {

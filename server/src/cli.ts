@@ -1,7 +1,7 @@
 import { Command } from '@cliffy/command';
 import { listQueues } from './cups.ts';
 import { loadServerKey, resolveRelays, serverAddress } from './keys.ts';
-import { PAJA_URL, pajaIntentLink } from '../../src/intent.ts';
+import { NAPPLET_NADDR, PAJA_URL, pajaIntentLink } from '../../src/intent.ts';
 
 process.umask(0o077);
 const cli = new Command()
@@ -40,7 +40,7 @@ cli.action(() => { cli.showHelp(); })
   })
   .command('link', cvmCommand())
   .description('Print a Kehto Paja link that opens the napplet on this server through NAP-INTENT (napplet:print/open).')
-  .option('--napplet <pointer:string>', 'The published napplet naddr or nevent; without it, Paja uses the recipient\'s installed print handler.')
+  .option('--napplet <pointer:string>', 'The napplet naddr or nevent to open.', { default: NAPPLET_NADDR })
   .option('--paja <url:string>', 'The Paja runtime URL.', { default: PAJA_URL })
   .action(({ napplet, paja, ...options }) => {
     const relays = resolveRelays(options.relays);
