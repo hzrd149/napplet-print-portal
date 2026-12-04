@@ -13,24 +13,26 @@
   // Wide frames keep the print pane beside the lists (matches the CSS split tier).
   const wide = new MediaQuery('min-width: 772px');
   let address = $state(import.meta.env.VITE_PRINT_SERVER ?? '');
-  let recent = $state<RecentServer[]>([]),
+  // Server data is replaced wholesale, never mutated in place: keep it raw (no
+  // deep proxies), which is cheaper and safe to hand to the shell.
+  let recent = $state.raw<RecentServer[]>([]),
     selectedRecent = $state('');
   let api: ReturnType<typeof client>;
-  let me = $state<Account>();
+  let me = $state.raw<Account>();
   let busy = $state(false),
     message = $state('');
   let progress = $state<number>();
   let tab = $state<'print' | 'jobs' | 'accounts'>('print');
-  let printers = $state<string[]>([]),
+  let printers = $state.raw<string[]>([]),
     printer = $state('');
   let file = $state.raw<Awaited<ReturnType<typeof pickPdf>>>();
   let attempted = $state(false);
   let all = $state(false),
     offset = $state(0),
     userOffset = $state(0);
-  let jobs = $state<Job[]>([]),
-    users = $state<Account[]>([]),
-    queues = $state<string[]>([]);
+  let jobs = $state.raw<Job[]>([]),
+    users = $state.raw<Account[]>([]),
+    queues = $state.raw<string[]>([]);
   let selectedJob = $state(''),
     selectedUser = $state('');
   let editing = $state(false),
@@ -168,7 +170,8 @@
   async function save() {
     await api.call(editing ? 'admin_users_update' : 'admin_users_add', {
       pubkey: parsePubkey(target),
-      printers: grants,
+      // `grants` is a deep $state proxy (bind:group); postMessage cannot clone proxies.
+      printers: $state.snapshot(grants),
       daily_jobs: limit,
       enabled,
     });
@@ -207,7 +210,7 @@
       <div class="stack">
         <label for="printer">Printer:</label>
         <select id="printer" disabled={attempted} bind:value={printer}>
-          {#each printers as p}<option>{p}</option>{/each}
+          {#each printers as p (p)}<option>{p}</option>{/each}
         </select>
       </div>
       <div class="row">
@@ -299,9 +302,9 @@
           <div class="stack">
             <div class="tabs">
               <menu role="tablist">
-                {#each tabs as [id, label]}
+                {#each tabs as [id, name] (id)}
                   <button role="tab" aria-selected={shown === id} aria-controls="panel" onclick={() => (tab = id)}>
-                    {label}
+                    {name}
                   </button>
                 {/each}
               </menu>
@@ -453,7 +456,7 @@
                   {#if queues.length}
                     <div class="stack">
                       <span>Printers:</span>
-                      {#each queues as queue, i}
+                      {#each queues as queue, i (queue)}
                         <div class="row">
                           <input id="queue-{i}" type="checkbox" value={queue} bind:group={grants} />
                           <label for="queue-{i}">{queue}</label>
