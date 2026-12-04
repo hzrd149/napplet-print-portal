@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import { intent } from '@napplet/sdk';
+  import { intentServer, PRINT_OPEN } from '../intent.js';
   import { ACCEPT, client, FsPickerUnavailable, loadRecent, pickDocument, readDocumentFile, saveRecent, type LoginStep, type PickedFile } from '../api.js';
   import ProgressDialog from './ProgressDialog.svelte';
   import Preview from './Preview.svelte';
@@ -140,7 +142,31 @@
         selectedRecent = list[0].pubkey;
       }
     });
+    if (!runtimeHasDomain('intent')) return;
+    // The runtime replays a delivery retained before this subscription.
+    const sub = intent.onDelivery((delivery) => {
+      if (delivery.convention !== PRINT_OPEN) return;
+      const server = intentServer(delivery.payload);
+      if (server) void openServer(server);
+    });
+    return () => sub.close();
   });
+  /** Open a server named by a `napplet:print/open` intent, switching if signed in elsewhere. */
+  async function openServer(server: string) {
+    const { pubkey } = parseServerAddress(server);
+    if (me && parseServerAddress(address).pubkey === pubkey) return;
+    if (busy) {
+      message = 'Finish the current task, then connect to the requested server.';
+      if (!me) address = server;
+      return;
+    }
+    await act(async () => {
+      if (me) await disconnect();
+      address = server;
+      selectedRecent = recent.some((row) => row.pubkey === pubkey) ? pubkey : '';
+      await connect();
+    });
+  }
   function keepRecent(next: RecentServer[]) {
     recent = next;
     void saveRecent(user, next);

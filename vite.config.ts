@@ -1,6 +1,7 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig, type Plugin } from 'vite';
 import { nip5aManifest } from '@napplet/vite-plugin';
+import { PRINT_ARCHETYPE, PRINT_OPEN, PRINT_OPEN_PARAMS } from './src/intent.js';
 
 /**
  * pdf.js names several internal methods `fetch` (e.g. `xref.fetch(ref)`) and
@@ -37,7 +38,9 @@ export default defineConfig({
       title: 'Print Portal',
       description: 'Private document printing over ContextVM',
       requires: ['cvm', 'identity', 'outbox'],
-      optional: ['fs', 'theme', 'storage', 'common'],
+      optional: ['fs', 'theme', 'storage', 'common', 'intent'],
+      // NAP-INTENT: `napplet:print/open` with a `server` opens that print server.
+      archetypes: [{ slug: PRINT_ARCHETYPE, convention: PRINT_OPEN, params: [...PRINT_OPEN_PARAMS] }],
       artifactMode: 'single-file',
     }),
   ],
