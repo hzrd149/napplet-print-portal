@@ -43,7 +43,7 @@
     printers = (await api.call<{ printers: string[] }>('printers_list')).printers;
     if (!printers.includes(printer)) printer = printers[0] ?? '';
     await listJobs();
-    if (me?.admin) {
+    if (me?.owner) {
       const page = await api.call<{ users: Account[]; queues: string[] }>('admin_users_list', {
         offset: userOffset,
       });
@@ -202,14 +202,14 @@
         </nav>
       </section>
     </div>
-    {#if me.admin}<div class="columns">
+    {#if me.owner}<div class="columns">
         <section>
           <h2>{editing ? 'Edit account' : 'Add account'}</h2>
           <label>
             Nostr account <input placeholder="npub or hex" disabled={editing} bind:value={target} />
           </label>
           <label>Jobs per UTC day <input type="number" min="0" max="10000" bind:value={limit} /></label>
-          <label><input type="checkbox" bind:checked={enabled} /> Enabled</label>
+          <label><input type="checkbox" disabled={editing && target === user} bind:checked={enabled} /> Enabled</label>
           {#each queues as queue}<label>
               <input type="checkbox" value={queue} bind:group={grants} />
               {queue}
@@ -226,22 +226,19 @@
           <h2>Users</h2>
           {#each users as account}<article>
               <span>{account.pubkey}</span>
-              <small>{account.admin ? 'Admin' : 'User'} · {account.enabled ? 'enabled' : 'disabled'}</small>
+              <small>{account.owner ? 'Owner' : account.admin ? 'Admin' : 'User'} · {account.enabled ? 'enabled' : 'disabled'}</small>
               <button onclick={() => edit(account)}>Edit</button>
-              <button
-                onclick={() =>
-                  act(async () => {
-                    await api.call('admin_users_set_role', { pubkey: account.pubkey, admin: !account.admin });
-                    if (account.pubkey === user) {
-                      me = { ...account, admin: 0 };
-                      all = false;
-                      edit();
-                    }
-                    await refresh();
-                  })}
-              >
-                {account.admin ? 'Demote' : 'Promote to admin'}
-              </button>
+              {#if !account.owner}
+                <button onclick={() => act(async () => {
+                  await api.call('admin_users_set_role', { pubkey: account.pubkey, admin: !account.admin });
+                  await refresh();
+                })}>{account.admin ? 'Demote' : 'Promote to admin'}</button>
+                <button onclick={() => act(async () => {
+                  await api.call('admin_users_remove', { pubkey: account.pubkey });
+                  edit();
+                  await refresh();
+                })}>Remove user</button>
+              {/if}
             </article>{/each}
           <nav>
             <button
