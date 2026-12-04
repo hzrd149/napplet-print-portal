@@ -48,9 +48,20 @@ export function client(address: string, user: string) {
   return { call, login };
 }
 
+/** The shell's NAP-FS picker failed for a reason other than the user cancelling. */
+export class FsPickerUnavailable extends Error {}
+
 /** Pick a PDF through the shell's NAP-FS file dialog. */
 export async function pickPdf() {
-  const { entries } = await fs.pickFile({ permissions: ['read'], accept: [{ mime: 'application/pdf' }] });
+  let entries;
+  try {
+    ({ entries } = await fs.pickFile({ permissions: ['read'], accept: [{ mime: 'application/pdf' }] }));
+  } catch (e) {
+    const reason = e instanceof Error ? e.message : String(e);
+    if (reason === 'cancelled') throw Error('No PDF selected');
+    // e.g. `unsupported`: the shell injects fs but has no picker.
+    throw new FsPickerUnavailable(reason);
+  }
   const entry = entries[0];
   if (!entry) throw Error('No PDF selected');
   const size = checkSize((await fs.stat(entry.path)).size);

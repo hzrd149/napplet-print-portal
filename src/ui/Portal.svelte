@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { client, loadRecent, pickPdf, readPdfFile, saveRecent, type LoginStep, type PickedPdf } from '../api.js';
+  import { onMount, tick } from 'svelte';
+  import { client, FsPickerUnavailable, loadRecent, pickPdf, readPdfFile, saveRecent, type LoginStep, type PickedPdf } from '../api.js';
   import ProgressDialog from './ProgressDialog.svelte';
   import { runtimeHasDomain } from '../domain-availability.js';
   import { parsePubkey, parseServerAddress } from '../address.js';
@@ -34,9 +34,27 @@
   let printers = $state.raw<string[]>([]),
     printer = $state('');
   let file = $state.raw<PickedPdf>();
-  // Without NAP-FS, Browse opens a plain file input instead of the shell's picker.
-  const hasFs = runtimeHasDomain('fs');
+  // Browse uses the shell's NAP-FS picker, and falls back for good to a plain
+  // file input when fs is absent or its picker fails (some shells inject fs
+  // but answer pickFile with `unsupported`).
+  let fsPicker = $state(runtimeHasDomain('fs'));
   let fileInput = $state<HTMLInputElement>();
+  async function browse() {
+    if (fsPicker) {
+      await act(async () => {
+        try {
+          file = await pickPdf();
+          attempted = false;
+        } catch (e) {
+          if (!(e instanceof FsPickerUnavailable)) throw e;
+          fsPicker = false;
+        }
+      });
+      if (fsPicker) return;
+      await tick(); // let the busy gate re-enable the input
+    }
+    fileInput?.click();
+  }
   let attempted = $state(false);
   let all = $state(false),
     offset = $state(0),
@@ -269,16 +287,8 @@
         </select>
       </div>
       <div class="row">
-        <button
-          onclick={() =>
-            hasFs
-              ? act(async () => {
-                  file = await pickPdf();
-                  attempted = false;
-                })
-              : fileInput?.click()}>Browse…</button
-        >
-        {#if !hasFs}
+        <button onclick={browse}>Browse…</button>
+        {#if !fsPicker}
           <input
             bind:this={fileInput}
             type="file"
