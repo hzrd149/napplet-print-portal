@@ -14,6 +14,19 @@ bun run print-server serve npub1... --printers office
 
 Replace the placeholders with your own Nostr public key and configured queue name(s). `bun run print-server --help` lists the commands; `pubkey` prints the server address. For watch mode, use `PRINTERS=office bun run dev:server npub1...`. The positional key takes precedence over `OWNER` and the legacy `FIRST_ADMIN`. Ownership is recorded once per database. On the first start after upgrading an existing database, supply an existing enabled administrator as owner. Later starts need no owner argument, and supplying a different key does not transfer ownership. `PRINTERS` is a comma-separated allowlist. `RELAY` optionally selects comma-separated relay URLs; `DATA_DIR` sets the private database/key directory (default `server/.data/`). `PRINT_NSEC_FILE` optionally supplies the server key from a protected file; `CUPS_SOCKET` defaults to `/run/cups/cups.sock`. Run one process per data directory. Back up the database and key securely when stopped. Do not expose CUPS to the internet.
 
+### CVM signing key and relays
+
+Pass the same options to `serve` and `pubkey` to run the service and print its invitation address:
+
+```sh
+bun run print-server serve npub1... --printers office --key-file /run/secrets/print.nsec --relays wss://relay.example.org
+bun run print-server pubkey --key-file /run/secrets/print.nsec --relays wss://relay.example.org
+```
+
+`--key-file` reads an nsec or hex secret without modifying the file. `--cvm-key` accepts the secret directly, but puts it in the command line. Either overrides `PRINT_NSEC_FILE`; `--relays` takes a comma-separated list and overrides `RELAY`. These options apply to that invocation. The signing key identifies the service; the positional owner key identifies the person who manages access.
+
+Share the printed nprofile directly with invited users. The server subscribes for encrypted requests without publishing a service announcement, profile, or relay list. Knowing the address alone does not grant print access.
+
 ## Use the napplet
 
 Run `bun run dev` for a Paja preview or load the built `dist/index.html` in a compatible shell. Paste the **server nprofile** printed on startup. Sign in with your shell's Nostr user. The shell needs `identity`, `outbox`, `cvm` and `fs`; `theme` and `storage` are optional. With `storage`, the napplet remembers the last five servers each account signed in to, and the printer last used on each, so you can reconnect from the list. Login publishes a short-lived signed challenge to the server's relays and sends it over CVM; the proof contains no document information. Each session lasts one hour. There is no reusable print password.

@@ -9,14 +9,17 @@ import { decode, nprofileEncode } from 'nostr-tools/nip19';
 
 export const DEFAULT_RELAYS = ['wss://relay.contextvm.org', 'wss://bucket.coracle.social'];
 
-/** Relays from `RELAY` (comma-separated), else the public defaults. */
-export const RELAYS = (process.env.RELAY ?? '').split(',').map((url) => url.trim()).filter(Boolean);
-if (RELAYS.length === 0) RELAYS.push(...DEFAULT_RELAYS);
+export function resolveRelays(option?: string) {
+  const urls = (option ?? process.env.RELAY ?? '').split(',').map((url) => url.trim()).filter(Boolean);
+  if (!urls.length && option === undefined) return DEFAULT_RELAYS;
+  if (!urls.length || urls.some(url => !URL.canParse(url) || !/^wss?:\/\//i.test(url)))
+    throw Error('Expected a comma-separated list of ws:// or wss:// relay URLs.');
+  return [...new Set(urls)];
+}
 
 export const DATA_DIR = process.env.DATA_DIR ?? join(import.meta.dir, '..', '.data');
 
-function readIdentity(path: string) {
-  const value = readFileSync(path, 'utf8').trim();
+function parseIdentity(value: string, source: string) {
   try {
     let secret: string;
     if (/^[0-9a-fA-F]{64}$/.test(value)) {
@@ -29,26 +32,28 @@ function readIdentity(path: string) {
     return { secret, pubkey: getPublicKey(hexToBytes(secret)) };
   } catch {
     // Do not include parser errors: they may contain secret input.
-    throw new Error(`Invalid server key in ${path}: expected an nsec or 64-character hex secret`);
+    throw new Error(`Invalid server key in ${source}: expected an nsec or 64-character hex secret`);
   }
 }
 
-export function loadServerKey(
-  path = join(DATA_DIR, 'server.key'),
-  nsecFile = process.env.PRINT_NSEC_FILE,
-) {
+export function loadServerKey(options: { cvmKey?: string; keyFile?: string } = {}) {
+  if (options.cvmKey !== undefined && options.keyFile !== undefined)
+    throw Error('Choose either --cvm-key or --key-file.');
+  if (options.cvmKey !== undefined) return parseIdentity(options.cvmKey.trim(), '--cvm-key');
+  const nsecFile = options.keyFile ?? process.env.PRINT_NSEC_FILE;
   // Operator-supplied credentials are read-only and take precedence over the
   // generated identity. Never chmod, copy, or replace a systemd credential.
-  if (nsecFile) return readIdentity(nsecFile);
+  if (nsecFile !== undefined) return parseIdentity(readFileSync(nsecFile, 'utf8').trim(), nsecFile);
+  const path = join(DATA_DIR, 'server.key');
   if (!existsSync(path)) {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     writeFileSync(path, bytesToHex(generateSecretKey()) + '\n', { mode: 0o600, flag: 'wx' });
   }
   chmodSync(path, 0o600);
-  return readIdentity(path);
+  return parseIdentity(readFileSync(path, 'utf8').trim(), path);
 }
 
 /** The single copyable server address: an nprofile with the CVM relays. */
-export const serverAddress = (pubkey: string, relays = RELAYS) => nprofileEncode({ pubkey, relays });
+export const serverAddress = (pubkey: string, relays = resolveRelays()) => nprofileEncode({ pubkey, relays });
 
 if (import.meta.main) console.log(serverAddress(loadServerKey().pubkey));

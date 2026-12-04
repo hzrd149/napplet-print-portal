@@ -6,15 +6,16 @@ import { PrivateKeySigner } from '@contextvm/sdk/signer';
 import { ApplesauceRelayPool } from '@contextvm/sdk/relay';
 import { EncryptionMode } from '@contextvm/sdk/core';
 import { parsePubkey } from '../../src/address.ts';
-import { DATA_DIR, RELAYS, loadServerKey, serverAddress } from './keys.ts';
+import { DATA_DIR, resolveRelays, loadServerKey, serverAddress } from './keys.ts';
 import { Portal } from './portal.ts';
 import { cups } from './cups.ts';
 import { makeServer } from './cvm.ts';
 
-export async function serve(printers: string, owner?: string) {
+export async function serve(printers: string, owner?: string, options: { cvmKey?: string; keyFile?: string; relays?: string } = {}) {
   const queues = printers.split(',').map((q) => q.trim()).filter(Boolean);
   if (!queues.length) throw Error('Set --printers or PRINTERS. Run `bun run print-server printers` to list local queues.');
   if (queues.some((q) => !/^[\w.-]+$/.test(q))) throw Error('Invalid queue name in --printers or PRINTERS');
+  const relays = resolveRelays(options.relays);
   mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
   const db = new Database(join(DATA_DIR, 'portal.sqlite'));
   const portal = new Portal(db, queues, cups);
@@ -28,18 +29,18 @@ export async function serve(printers: string, owner?: string) {
     }
     portal.bootstrap(pubkey);
   }
-  const { secret, pubkey } = loadServerKey();
+  const { secret, pubkey } = loadServerKey(options);
   const server = makeServer(portal, pubkey);
-  const pool = new ApplesauceRelayPool(RELAYS);
+  const pool = new ApplesauceRelayPool(relays);
   const transport = new NostrServerTransport({
     signer: new PrivateKeySigner(secret),
     relayHandler: pool,
     encryptionMode: EncryptionMode.REQUIRED,
-      injectClientPubkey: true,
-      // Invite-only: no discovery events, profile metadata, or published relay list.
-      isAnnouncedServer: false,
-      publishRelayList: false,
-      bootstrapRelayUrls: [],
+    injectClientPubkey: true,
+    // Invite-only: no discovery events, profile metadata, or published relay list.
+    isAnnouncedServer: false,
+    publishRelayList: false,
+    bootstrapRelayUrls: [],
     maxSessions: 256,
   });
   const stop = Promise.withResolvers<void>();
@@ -50,7 +51,7 @@ export async function serve(printers: string, owner?: string) {
   try {
     const ready = server.connect(transport).then(() => true);
     if (await Promise.race([ready, stop.promise])) {
-      console.log('Print server:', serverAddress(pubkey));
+      console.log('Print server:', serverAddress(pubkey, relays));
       cleanup = setInterval(() => portal.expire(), 60_000);
       await stop.promise;
     }
