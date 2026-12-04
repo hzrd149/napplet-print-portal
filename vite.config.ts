@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig, type Plugin } from 'vite';
 import { nip5aManifest } from '@napplet/vite-plugin';
@@ -41,6 +42,8 @@ export default defineConfig({
       optional: ['fs', 'theme', 'storage', 'common', 'intent'],
       // NAP-INTENT: `napplet:print/open` with a `server` opens that print server.
       archetypes: [{ slug: PRINT_ARCHETYPE, convention: PRINT_OPEN, params: [...PRINT_OPEN_PARAMS] }],
+      // 256 px keeps the embedded data URL small; assets/icon-512.png is the store icon.
+      icon: { data: readFileSync(new URL('./assets/icon-256.png', import.meta.url)), mimeType: 'image/png' },
       artifactMode: 'single-file',
     }),
   ],

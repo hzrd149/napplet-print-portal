@@ -46,6 +46,7 @@ zapstore:
     orientation, scaling, pages per sheet, page ranges) and optional Lightning
     payments for metered printing.
   license: MIT
+  icon: ./assets/icon-512.png
   tags:
     - printing
     - contextvm
