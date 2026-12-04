@@ -3,9 +3,8 @@ sourceDir: .
 # Write relays from the publisher's kind 10002 relay list.
 relays:
   - wss://relay.damus.io
-  - wss://nostr.wine
-  - wss://pyramid.fiatjaf.com
   - wss://relay.ditto.pub
+  - wss://relay.napplet.soy
 # The publisher's kind 10063 Blossom server list.
 blossomServers:
   - https://cdn.hzrd149.com
