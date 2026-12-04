@@ -6,8 +6,8 @@
   let user = $state('');
   let message = $state('Reading shell identity…');
   onMount(() => {
-    if (!['identity', 'outbox', 'cvm', 'fs'].every(runtimeHasDomain)) {
-      message = 'Open in a host with identity, outbox, CVM and file access.';
+    if (!['identity', 'outbox', 'cvm'].every(runtimeHasDomain)) {
+      message = 'Open in a host with identity, outbox and CVM.';
       return;
     }
     let changed = false;

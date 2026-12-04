@@ -48,12 +48,12 @@ export function client(address: string, user: string) {
   return { call, login };
 }
 
+/** Pick a PDF through the shell's NAP-FS file dialog. */
 export async function pickPdf() {
   const { entries } = await fs.pickFile({ permissions: ['read'], accept: [{ mime: 'application/pdf' }] });
   const entry = entries[0];
   if (!entry) throw Error('No PDF selected');
-  const { size } = await fs.stat(entry.path);
-  if (!size || size > MAX_BYTES) throw Error('Choose a PDF up to 2 MiB');
+  const size = checkSize((await fs.stat(entry.path)).size);
   const bytes = new Uint8Array(size);
   let offset = 0;
   while (offset < size) {
@@ -64,9 +64,26 @@ export async function pickPdf() {
     bytes.set(part, offset);
     offset += part.length;
   }
+  return pdf(entry.name, bytes);
+}
+
+/** Read a PDF from a plain `<input type="file">`, for shells without NAP-FS. */
+export async function readPdfFile(file: File) {
+  checkSize(file.size);
+  return pdf(file.name, new Uint8Array(await file.arrayBuffer()));
+}
+
+export type PickedPdf = Awaited<ReturnType<typeof pdf>>;
+
+function checkSize(size: number | undefined) {
+  if (!size || size > MAX_BYTES) throw Error('Choose a PDF up to 2 MiB');
+  return size;
+}
+
+async function pdf(name: string, bytes: Uint8Array<ArrayBuffer>) {
   const hash = await crypto.subtle.digest('SHA-256', bytes);
   const digest = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
-  return { id: crypto.randomUUID(), name: entry.name, bytes, digest };
+  return { id: crypto.randomUUID(), name, bytes, digest };
 }
 
 // Recent servers live in optional NAP-STORAGE, one list per shell user. Storage

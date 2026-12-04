@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { client, loadRecent, pickPdf, saveRecent, type LoginStep } from '../api.js';
+  import { client, loadRecent, pickPdf, readPdfFile, saveRecent, type LoginStep, type PickedPdf } from '../api.js';
   import ProgressDialog from './ProgressDialog.svelte';
+  import { runtimeHasDomain } from '../domain-availability.js';
   import { parsePubkey, parseServerAddress } from '../address.js';
   import { forget, remember, type RecentServer } from '../recent.js';
   import { npub, shortKey as short } from '../names.js';
@@ -32,7 +33,10 @@
   let tab = $state<'print' | 'jobs' | 'printers' | 'accounts'>('print');
   let printers = $state.raw<string[]>([]),
     printer = $state('');
-  let file = $state.raw<Awaited<ReturnType<typeof pickPdf>>>();
+  let file = $state.raw<PickedPdf>();
+  // Without NAP-FS, Browse opens a plain file input instead of the shell's picker.
+  const hasFs = runtimeHasDomain('fs');
+  let fileInput = $state<HTMLInputElement>();
   let attempted = $state(false);
   let all = $state(false),
     offset = $state(0),
@@ -267,11 +271,31 @@
       <div class="row">
         <button
           onclick={() =>
-            act(async () => {
-              file = await pickPdf();
-              attempted = false;
-            })}>Browse…</button
+            hasFs
+              ? act(async () => {
+                  file = await pickPdf();
+                  attempted = false;
+                })
+              : fileInput?.click()}>Browse…</button
         >
+        {#if !hasFs}
+          <input
+            bind:this={fileInput}
+            type="file"
+            accept="application/pdf,.pdf"
+            hidden
+            onchange={(e) => {
+              const input = e.currentTarget;
+              const chosen = input.files?.[0];
+              input.value = '';
+              if (chosen)
+                act(async () => {
+                  file = await readPdfFile(chosen);
+                  attempted = false;
+                });
+            }}
+          />
+        {/if}
         <span class="ellipsis grow dim" title={file?.name}>
           {file ? `${file.name} (${Math.ceil(file.bytes.length / 1024)} KB)` : 'No file selected'}
         </span>
