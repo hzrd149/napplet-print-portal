@@ -67,9 +67,9 @@ Use this checklist before shipping meaningful changes to a napplet.
 
 ## Build
 
-- [ ] `pnpm type-check` passes.
-- [ ] `pnpm build` passes.
-- [ ] `pnpm test:guidance` passes.
+- [ ] `bun run type-check` passes.
+- [ ] `bun run build` passes.
+- [ ] `bun run test:guidance` passes.
 - [ ] The build is a single self-contained `index.html` (JS/CSS inlined) with no
   external asset references — required for `iframe.srcdoc` loading.
 - [ ] Manifest changes are intentional: NIP-5A path tags determine the

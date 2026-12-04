@@ -14,20 +14,20 @@ Access is an **npub allowlist**. Only enabled rows in the `users` table may log 
 ## Commands
 
 ```bash
-pnpm install --frozen-lockfile
-pnpm dev                     # napplet in Kehto Paja (live CVM relays; PAJA_RELAYS, VITE_PORT, VITE_PRINT_SERVER, PAJA_NO_OPEN=1)
-pnpm dev:server              # server with bun --watch (needs PRINTERS; pass the owner npub on first run)
-pnpm verify                  # test:guidance + test:server + type-check + build
-pnpm test:conformance        # build, then run napplet-conformance on dist/ (real Chromium)
-pnpm test:conformance:ui     # same, with a live runtime UI
-pnpm --filter @napplet-print-portal/server pubkey   # print the server nprofile
+bun install --frozen-lockfile
+bun run dev                     # napplet in Kehto Paja (live CVM relays; PAJA_RELAYS, VITE_PORT, VITE_PRINT_SERVER, PAJA_NO_OPEN=1)
+bun run dev:server              # server with bun --watch (needs PRINTERS; pass the owner npub on first run)
+bun run verify                  # test:guidance + test:server + type-check + build
+bun run test:conformance        # build, then run napplet-conformance on dist/ (real Chromium)
+bun run test:conformance:ui     # same, with a live runtime UI
+bun run print-server pubkey   # print the server nprofile
 
 # Single tests
 cd server && bun test tests/portal.test.ts -t "<test name substring>"
-node --test --test-name-pattern "<name>" tests/guidance.test.mjs
+bun test --test-name-pattern "<name>" tests/guidance.test.mjs
 ```
 
-Run the server: `FIRST_ADMIN=npub1... PRINTERS=office pnpm --filter @napplet-print-portal/server start`. Optional env vars: `RELAY` (comma-separated relay URLs), `DATA_DIR` (default `server/.data/`, which holds `portal.sqlite` and `server.key`), `PRINT_NSEC_FILE` (a read-only operator key that overrides the generated one), and `CUPS_SOCKET` (default `/run/cups/cups.sock`). The host needs a local CUPS scheduler. Run one process per data directory.
+Run the server: `FIRST_ADMIN=npub1... PRINTERS=office bun run print-server serve`. Optional env vars: `RELAY` (comma-separated relay URLs), `DATA_DIR` (default `server/.data/`, which holds `portal.sqlite` and `server.key`), `PRINT_NSEC_FILE` (a read-only operator key that overrides the generated one), and `CUPS_SOCKET` (default `/run/cups/cups.sock`). The host needs a local CUPS scheduler. Run one process per data directory.
 
 `type-check` runs `svelte-check --fail-on-warnings` on the napplet and `tsc` on the server, so Svelte warnings fail it.
 
@@ -49,15 +49,15 @@ Run the server: `FIRST_ADMIN=npub1... PRINTERS=office pnpm --filter @napplet-pri
 
 **Napplet** (`src`): `main.ts` mounts the app and applies the optional theme. `ui/App.svelte` requires the `identity`, `outbox`, `cvm` and `fs` domains, then renders `ui/Portal.svelte` with a `{#key user}`. `api.ts` contains `client()`, which wraps `cvm.callTool`; it re-checks the shell identity on each call and publishes the login proof with `outbox.publish(..., { toOutbox: false, relays: server.relays })`. It also contains `pickPdf()`, which reads the file through `fs` in chunks and hashes it. Vite produces one self-contained `dist/index.html` (`nip5aManifest`, `artifactMode: 'single-file'`). The manifest's `requires` and `optional` lists live in `vite.config.ts`.
 
-**Tests.** `server/tests/portal.test.ts` covers the full multi-account flow over `InMemoryTransport`, with proofs signed by nostr-tools and a fake CUPS adapter. It never prints. `tests/guidance.test.mjs` is a static lint across the repository. It enforces napplet rules: no `@napplet/shim` import, no direct `window.napplet.*` calls in `src/`, no RELAY calls in `main.ts`, single-file artifact mode, no title header, and that this file and `README.md` contain `npx skills add napplet/napplet`. Keep that string here.
+**Tests.** `server/tests/portal.test.ts` covers the full multi-account flow over `InMemoryTransport`, with proofs signed by nostr-tools and a fake CUPS adapter. It never prints. `tests/guidance.test.mjs` is a static lint across the repository. It enforces napplet rules: no `@napplet/shim` import, no direct `window.napplet.*` calls in `src/`, no RELAY calls in `main.ts`, single-file artifact mode, no title header, and that this file and `README.md` contain `bunx --bun skills add napplet/napplet`. Keep that string here.
 
 ## Committing
 
-Commit after each significant change: a feature, a fix, a dependency bump or a docs rewrite. Do not leave finished work uncommitted. Run `pnpm verify` first, and also `pnpm test:conformance` when `src/` or the napplet dependencies changed. Other sessions often work in this tree at the same time, so check `git status` and `git diff --cached` before committing, and commit only your own files with `git commit --only -- <paths>`.
+Commit after each significant change: a feature, a fix, a dependency bump or a docs rewrite. Do not leave finished work uncommitted. Run `bun run verify` first, and also `bun run test:conformance` when `src/` or the napplet dependencies changed. Other sessions often work in this tree at the same time, so check `git status` and `git diff --cached` before committing, and commit only your own files with `git commit --only -- <paths>`.
 
 ## Napplet rules (`src/` only)
 
-- Install the agent skills with `npx skills add napplet/napplet` and follow `napplet-make`, `napplet-ui` and `napplet-sdk`. `docs/context-map.md` lists which doc covers which boundary.
+- Install the agent skills with `bunx --bun skills add napplet/napplet` and follow `napplet-make`, `napplet-ui` and `napplet-sdk`. `docs/context-map.md` lists which doc covers which boundary.
 - Call shell capabilities through `@napplet/sdk` only. Do not import `@napplet/shim`. Do not use direct `fetch`, `WebSocket` or `EventSource`, or `localStorage`/`sessionStorage`, and do not touch keys, relay pools or host DOM.
 - Do not use `<form>`: the sandbox lacks `allow-forms`, so submit handlers never fire. Use button `onclick` and Enter `onkeydown` instead.
 - Use OUTBOX for Nostr reads and publishes; use RELAY only as an explicit escape hatch. Do not invent NAP names or wire formats (see `docs/new-nap-proposals.md`).

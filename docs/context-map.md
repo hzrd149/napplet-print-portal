@@ -10,8 +10,8 @@ Read the smallest set that covers the change.
 | Which `@napplet` package to import | `docs/package-surfaces.md` |
 | Missing NAP interface or wire format | `docs/new-nap-proposals.md` |
 | Pre-merge checklist | `docs/authoring-checklist.md` |
-| Conformance testing | `pnpm test:conformance` / `:ui` (see README) |
-| Agent workflow | `npx skills add napplet/napplet`, then the `napplet-make` skill |
+| Conformance testing | `bun run test:conformance` / `:ui` (see README) |
+| Agent workflow | `bunx --bun skills add napplet/napplet`, then the `napplet-make` skill |
 | Layout and visual contract | `napplet-ui` skill; `src/styles.css` header comment |
 
 The upstream napplet SDK is alpha. Treat current package README files and the

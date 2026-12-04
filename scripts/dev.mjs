@@ -1,8 +1,8 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Start only the napplet's Vite dev server inside Kehto Paja.
 // Use live CVM relays by default (PAJA_RELAYS overrides). Opens
 // the runtime once Paja reports its URL. Extra args are forwarded to
-// `kehto paja` (e.g. `pnpm dev --theme light`). PAJA_NO_OPEN=1 skips opening;
+// `kehto paja` (e.g. `bun run dev --theme light`). PAJA_NO_OPEN=1 skips opening;
 // VITE_PORT changes the Vite port. Ctrl-C stops everything.
 import { spawn } from 'node:child_process';
 import { dirname } from 'node:path';
@@ -50,15 +50,15 @@ const pajaRelays = [...new Set((process.env.PAJA_RELAYS ??
 // VITE_PRINT_SERVER to prefill a particular server.
 const paja = start(
   'paja',
-  'pnpm',
+  'bun',
   [
-    'exec', 'kehto', 'paja',
+    'run', '--bun', 'kehto', 'paja',
     '--target-url', TARGET_URL,
     '--relay-mode', 'live',
     ...pajaRelays.flatMap((url) => ['--relay-url', url]),
     ...process.argv.slice(2),
     '--',
-    'vite', '--host', '127.0.0.1', '--port', TARGET_PORT, '--strictPort',
+    'bun', 'run', 'dev:vite', '--port', TARGET_PORT, '--strictPort',
   ],
   {
     cwd: root,

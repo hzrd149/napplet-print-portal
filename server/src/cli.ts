@@ -4,7 +4,7 @@ import { loadServerKey, serverAddress } from './keys.ts';
 
 process.umask(0o077);
 const cli = new Command()
-  .name('pnpm print-server')
+  .name('bun run print-server')
   .description('Run and inspect the private print server.');
 
 cli.action(() => { cli.showHelp(); })

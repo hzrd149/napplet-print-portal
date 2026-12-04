@@ -4,19 +4,19 @@ A Svelte 5 print napplet (`src/`) and a Bun/SQLite print service (`server/`), la
 
 ## Run a server
 
-On Linux install Bun, pnpm and a local CUPS scheduler. Configure a working CUPS queue first (`lpstat -p`). Run the service as an unprivileged account allowed to submit, inspect and cancel its own CUPS jobs. Set local CUPS sharing and document retention to match your privacy policy. This project does not change the system CUPS configuration.
+On Linux install Bun 1.4.5 and a local CUPS scheduler. Configure a working CUPS queue first (`lpstat -p`). Run the service as an unprivileged account allowed to submit, inspect and cancel its own CUPS jobs. Set local CUPS sharing and document retention to match your privacy policy. This project does not change the system CUPS configuration.
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm print-server printers
-pnpm print-server serve npub1... --printers office
+bun install --frozen-lockfile
+bun run print-server printers
+bun run print-server serve npub1... --printers office
 ```
 
-Replace the placeholders with your own Nostr public key and configured queue name(s). `pnpm print-server --help` lists the commands; `pubkey` prints the server address. For watch mode, use `PRINTERS=office pnpm dev:server npub1...`. The positional key takes precedence over `OWNER` and the legacy `FIRST_ADMIN`. Ownership is recorded once per database. On the first start after upgrading an existing database, supply an existing enabled administrator as owner. Later starts need no owner argument, and supplying a different key does not transfer ownership. `PRINTERS` is a comma-separated allowlist. `RELAY` optionally selects comma-separated relay URLs; `DATA_DIR` sets the private database/key directory (default `server/.data/`). `PRINT_NSEC_FILE` optionally supplies the server key from a protected file; `CUPS_SOCKET` defaults to `/run/cups/cups.sock`. Run one process per data directory. Back up the database and key securely when stopped. Do not expose CUPS to the internet.
+Replace the placeholders with your own Nostr public key and configured queue name(s). `bun run print-server --help` lists the commands; `pubkey` prints the server address. For watch mode, use `PRINTERS=office bun run dev:server npub1...`. The positional key takes precedence over `OWNER` and the legacy `FIRST_ADMIN`. Ownership is recorded once per database. On the first start after upgrading an existing database, supply an existing enabled administrator as owner. Later starts need no owner argument, and supplying a different key does not transfer ownership. `PRINTERS` is a comma-separated allowlist. `RELAY` optionally selects comma-separated relay URLs; `DATA_DIR` sets the private database/key directory (default `server/.data/`). `PRINT_NSEC_FILE` optionally supplies the server key from a protected file; `CUPS_SOCKET` defaults to `/run/cups/cups.sock`. Run one process per data directory. Back up the database and key securely when stopped. Do not expose CUPS to the internet.
 
 ## Use the napplet
 
-Run `pnpm dev` for a Paja preview or load the built `dist/index.html` in a compatible shell. Paste the **server nprofile** printed on startup. Sign in with your shell's Nostr user. The shell needs `identity`, `outbox`, `cvm` and `fs`; `theme` is optional. Login publishes a short-lived signed challenge to the server's relays and sends it over CVM; the proof contains no document information. Each session lasts one hour. There is no reusable print password.
+Run `bun run dev` for a Paja preview or load the built `dist/index.html` in a compatible shell. Paste the **server nprofile** printed on startup. Sign in with your shell's Nostr user. The shell needs `identity`, `outbox`, `cvm` and `fs`; `theme` is optional. Login publishes a short-lived signed challenge to the server's relays and sends it over CVM; the proof contains no document information. Each session lasts one hour. There is no reusable print password.
 
 As owner, open Accounts, add a user's npub, select their queues, and set their maximum jobs per UTC day. Edit your own account to grant yourself printing. Users choose a PDF (up to 2 MiB), choose a queue and press Print. The portal uses the queue's default print settings. Transfers use 12 KiB chunks, digest verification and 15-minute upload expiry. Retry a lost submit response with **Retry same job**. Check My jobs before starting a new upload after reloading. Accepted means handed to CUPS; use **Check status** for a fresh CUPS reading. Unknown means the handoff cannot be confirmed: check the printer before reprinting. Job counts include uncertain handoffs and cancellations.
 
@@ -25,10 +25,12 @@ Admins can inspect and cancel jobs under All jobs. Only the owner can add or rem
 ## Verify
 
 ```sh
-pnpm verify
-pnpm test:conformance
-pnpm test:cups  # Linux, CUPS 2.x tools on PATH: creates its own paused null queue and Unix socket
-napplet deploy --dry-run --format current --no-zapstore
+bun run verify
+bun run test:conformance
+bun run test:cups  # Linux, CUPS 2.x tools on PATH: creates its own paused null queue and Unix socket
+bun run deploy --dry-run --format current --no-zapstore
 ```
 
-The server tests use an in-memory MCP transport, independently signed user proofs and a fake CUPS adapter. They never print to a physical queue. The compiled applet uses shell APIs only. Developer skills: `npx skills add napplet/napplet`.
+`bun run deploy` builds the napplet and runs the pinned napplet CLI. On first use it downloads the release binary from GitHub, verifies its SHA-256 checksum and caches it under `node_modules/.cache/napplet`. To publish, configure signing and destinations for `.napplet/config.yaml` and omit `--dry-run`.
+
+The server tests use an in-memory MCP transport, independently signed user proofs and a fake CUPS adapter. They never print to a physical queue. The compiled applet uses shell APIs only. Developer skills: `bunx --bun skills add napplet/napplet`.

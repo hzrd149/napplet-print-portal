@@ -4,20 +4,23 @@
   "description": "Private PDF print portal over ContextVM",
   "private": true,
   "type": "module",
+  "workspaces": ["server"],
+  "trustedDependencies": ["esbuild"],
   "scripts": {
-    "dev": "node scripts/dev.mjs",
-    "print-server": "pnpm --filter @napplet-print-portal/server cli",
-    "dev:server": "pnpm --filter @napplet-print-portal/server dev",
-    "dev:vite": "vite --host 127.0.0.1",
-    "build": "vite build",
-    "preview": "vite preview --host 127.0.0.1",
-    "type-check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings && pnpm --filter @napplet-print-portal/server type-check",
-    "verify": "pnpm test:guidance && pnpm test:server && pnpm type-check && pnpm build",
-    "test:guidance": "node --test tests/guidance.test.mjs",
-    "test:server": "pnpm --filter @napplet-print-portal/server test",
+    "dev": "bun scripts/dev.mjs",
+    "print-server": "bun run --cwd server cli",
+    "dev:server": "bun run --cwd server dev",
+    "dev:vite": "bun run --bun vite --host 127.0.0.1",
+    "build": "bun run --bun vite build",
+    "deploy": "bun run build && bun scripts/deploy.ts",
+    "preview": "bun run --bun vite preview --host 127.0.0.1",
+    "type-check": "bun run --bun svelte-check --tsconfig ./tsconfig.json --fail-on-warnings && bun run --cwd server type-check",
+    "verify": "bun run test:guidance && bun run test:server && bun run type-check && bun run build",
+    "test:guidance": "bun test tests/guidance.test.mjs",
+    "test:server": "bun run --cwd server test",
     "test:cups": "bun test scripts/cups.test.ts",
-    "test:conformance": "pnpm build && napplet-conformance ./dist",
-    "test:conformance:ui": "napplet-conformance --ui . --exec \"vite build --watch\""
+    "test:conformance": "bun run build && bun run --bun napplet-conformance ./dist",
+    "test:conformance:ui": "bun run --bun napplet-conformance --ui . --exec \"bun run build --watch\""
   },
   "dependencies": {
     "@napplet/sdk": "^0.39.0",
@@ -37,6 +40,6 @@
     "typescript": "^6.0.3",
     "vite": "^8.4.1"
   },
-  "packageManager": "pnpm@10.8.0",
+  "packageManager": "bun@1.4.5",
   "license": "MIT"
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, extname, join, relative } from 'node:path';
-import test from 'node:test';
+import { test } from 'bun:test';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
@@ -94,7 +94,7 @@ test('ships no forked skill body, points agents at skills.sh, and keeps manifest
   const skillBodies = [...sources.keys()].filter((path) => /(?:^|\/)SKILL\.md$/.test(path));
   assert.deepEqual(skillBodies, []);
   for (const path of ['AGENTS.md', 'README.md']) {
-    assert.match(sources.get(path), /npx skills add napplet\/napplet/, path);
+    assert.match(sources.get(path), /bunx --bun skills add napplet\/napplet/, path);
   }
   const retiredInstallers = new RegExp(
     [['@napplet', 'skills'].join('/'), ['napplet skills', 'install'].join(' '), ['.codex', 'skills'].join('/')]

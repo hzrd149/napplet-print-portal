@@ -9,7 +9,7 @@
     "dev": "bun --watch src/cli.ts serve",
     "pubkey": "bun src/cli.ts pubkey",
     "test": "bun test ./tests",
-    "type-check": "tsc -p ."
+    "type-check": "bun run --bun tsc -p ."
   },
   "dependencies": {
     "@contextvm/mcp-sdk": "^1.30.0",

@@ -13,7 +13,7 @@ import { makeServer } from './cvm.ts';
 
 export async function serve(printers: string, owner?: string) {
   const queues = printers.split(',').map((q) => q.trim()).filter(Boolean);
-  if (!queues.length) throw Error('Set --printers or PRINTERS. Run `pnpm print-server printers` to list local queues.');
+  if (!queues.length) throw Error('Set --printers or PRINTERS. Run `bun run print-server printers` to list local queues.');
   if (queues.some((q) => !/^[\w.-]+$/.test(q))) throw Error('Invalid queue name in --printers or PRINTERS');
   mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
   const db = new Database(join(DATA_DIR, 'portal.sqlite'));
