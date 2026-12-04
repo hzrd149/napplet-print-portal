@@ -8,58 +8,58 @@ import { EncryptionMode } from '@contextvm/sdk/core';
 import { parsePubkey } from '../../src/address.ts';
 import { DATA_DIR, RELAYS, loadServerKey, serverAddress } from './keys.ts';
 import { Portal } from './portal.ts';
-import { cups, listQueues } from './cups.ts';
+import { cups } from './cups.ts';
 import { makeServer } from './cvm.ts';
 
-process.umask(0o077);
-const queues = (process.env.PRINTERS ?? '')
-  .split(',')
-  .map((q) => q.trim())
-  .filter(Boolean);
-if (!queues.length) {
-  const found = await listQueues();
-  console.error('Set PRINTERS to a comma-separated list of local CUPS queue names.');
-  if (!found) console.error('CUPS is not reachable; check `lpstat -p` and CUPS_SOCKET.');
-  else if (!found.length) console.error('CUPS has no queues configured yet.');
-  else {
-    console.error('Available queues:');
-    for (const q of found) console.error('  ' + q);
-    console.error(`\nExample: PRINTERS=${found[0]} pnpm dev:server`);
+export async function serve(printers: string, owner?: string) {
+  const queues = printers.split(',').map((q) => q.trim()).filter(Boolean);
+  if (!queues.length) throw Error('Set --printers or PRINTERS. Run `pnpm print-server printers` to list local queues.');
+  if (queues.some((q) => !/^[\w.-]+$/.test(q))) throw Error('Invalid queue name in --printers or PRINTERS');
+  mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+  const db = new Database(join(DATA_DIR, 'portal.sqlite'));
+  const portal = new Portal(db, queues, cups);
+  if (!db.query('SELECT 1 FROM server_owner').get()) {
+    if (!owner) throw Error('Set the server owner once: pass a public key after `serve` or set OWNER.');
+    let pubkey: string;
+    try {
+      pubkey = parsePubkey(owner);
+    } catch {
+      throw Error('Invalid owner: expected an npub, nprofile or 64-character hex public key.');
+    }
+    portal.bootstrap(pubkey);
   }
-  process.exit(1);
+  const { secret, pubkey } = loadServerKey();
+  const server = makeServer(portal, pubkey);
+  const pool = new ApplesauceRelayPool(RELAYS);
+  await server.connect(
+    new NostrServerTransport({
+      signer: new PrivateKeySigner(secret),
+      relayHandler: pool,
+      encryptionMode: EncryptionMode.REQUIRED,
+      injectClientPubkey: true,
+      isAnnouncedServer: false,
+      publishRelayList: false,
+      relayListUrls: RELAYS,
+      bootstrapRelayUrls: [],
+      maxSessions: 256,
+    }),
+  );
+  console.log('Print server:', serverAddress(pubkey));
+  const cleanup = setInterval(() => portal.expire(), 60_000);
+  let stopping = false;
+  async function stop() {
+    if (stopping) return;
+    stopping = true;
+    clearInterval(cleanup);
+    await server.close();
+    await pool.disconnect();
+    db.close();
+  }
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
 }
-if (queues.some((q) => !/^[\w.-]+$/.test(q))) throw Error('Invalid queue name in PRINTERS');
-mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
-const db = new Database(join(DATA_DIR, 'portal.sqlite'));
-const portal = new Portal(db, queues, cups);
-if (!db.query('SELECT 1 FROM users LIMIT 1').get())
-  portal.bootstrap(parsePubkey(process.env.FIRST_ADMIN ?? ''));
-const { secret, pubkey } = loadServerKey();
-const server = makeServer(portal, pubkey);
-const pool = new ApplesauceRelayPool(RELAYS);
-await server.connect(
-  new NostrServerTransport({
-    signer: new PrivateKeySigner(secret),
-    relayHandler: pool,
-    encryptionMode: EncryptionMode.REQUIRED,
-    injectClientPubkey: true,
-    isAnnouncedServer: false,
-    publishRelayList: false,
-    relayListUrls: RELAYS,
-    bootstrapRelayUrls: [],
-    maxSessions: 256,
-  }),
-);
-console.log('Print server:', serverAddress(pubkey));
-const cleanup = setInterval(() => portal.expire(), 60_000);
-let stopping = false;
-async function stop() {
-  if (stopping) return;
-  stopping = true;
-  clearInterval(cleanup);
-  await server.close();
-  await pool.disconnect();
-  db.close();
+
+if (import.meta.main) {
+  process.umask(0o077);
+  await serve(process.env.PRINTERS ?? '', process.env.OWNER ?? process.env.FIRST_ADMIN);
 }
-process.on('SIGINT', stop);
-process.on('SIGTERM', stop);

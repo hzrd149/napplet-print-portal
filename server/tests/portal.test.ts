@@ -57,9 +57,15 @@ test('two accounts: provision, authenticate, upload, retry, cancel and revoke', 
     const policy = { pubkey: user, printers: ['office'], daily_jobs: 1, enabled: true };
     await call(aliceSession, 'admin_users_add', policy);
     await login(bob, bobSession);
-    await expect(call(bobSession, 'admin_users_list')).rejects.toThrow('Administrator');
+    await expect(call(bobSession, 'admin_users_list')).rejects.toThrow('owner');
+    await call(aliceSession, 'admin_users_set_role', { pubkey: user, admin: true });
+    expect((await call(bobSession, 'admin_jobs_list')).jobs).toHaveLength(0);
+    await expect(call(bobSession, 'admin_users_add', policy)).rejects.toThrow('owner');
+    await expect(call(bobSession, 'admin_users_set_role', { pubkey: user, admin: true })).rejects.toThrow('owner');
+    await expect(call(bobSession, 'admin_users_remove', { pubkey: admin })).rejects.toThrow('owner');
+    await expect(call(aliceSession, 'admin_users_remove', { pubkey: admin })).rejects.toThrow('owner');
     await expect(call(aliceSession, 'admin_users_set_role', { pubkey: admin, admin: false })).rejects.toThrow(
-      'Last enabled admin',
+      'owner',
     );
     const bytes = Buffer.from('%PDF-1.4\nfixture');
     async function stage() {
@@ -89,6 +95,10 @@ test('two accounts: provision, authenticate, upload, retry, cancel and revoke', 
     await call(aliceSession, 'admin_users_update', { ...policy, enabled: false });
     await expect(call(bobSession, 'jobs_list')).rejects.toThrow('not enabled');
     await expect(call(second, 'jobs_list')).rejects.toThrow('not enabled');
+    await call(aliceSession, 'admin_users_remove', { pubkey: user });
+    await call(aliceSession, 'admin_users_add', policy);
+    await expect(call(bobSession, 'jobs_list')).rejects.toThrow('Sign in again');
+    expect(portal.user(user).admin).toBe(0);
   } finally {
     await client.close();
     await server.close();

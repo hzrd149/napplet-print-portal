@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev.mjs",
+    "print-server": "pnpm --filter @napplet-print-portal/server cli",
     "dev:server": "pnpm --filter @napplet-print-portal/server dev",
     "dev:vite": "vite --host 127.0.0.1",
     "build": "vite build",

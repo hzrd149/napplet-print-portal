@@ -87,6 +87,15 @@ export class Portal {
   expire() {
     this.db.run('DELETE FROM uploads WHERE expires<=?', [Date.now()]);
   }
+  remove(actor: string, key: string) {
+    this.db.transaction(() => {
+      if (!this.user(actor).owner) throw Error('Server owner required');
+      if (actor === key) throw Error('Cannot remove the server owner');
+      if (!this.db.run('DELETE FROM users WHERE pubkey=?', [key]).changes) throw Error('Unknown account');
+      this.db.run('DELETE FROM uploads WHERE owner=?', [key]);
+      this.audit(actor, 'remove', key, '');
+    }).immediate();
+  }
   begin(owner: string, id: string, size: number, digest: string) {
     if (!this.user(owner).printers) throw Error('No printer grant');
     this.expire();

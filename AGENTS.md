@@ -9,14 +9,14 @@ A private print service in two parts that share one protocol:
 - **`server/`**: a Bun + SQLite ContextVM (CVM) server. It runs on a small machine attached to a printer. It connects *outbound* to Nostr relays and to the local CUPS Unix socket. It serves no HTTP and never announces itself (`isAnnouncedServer: false`); clients need its nprofile, which it prints on startup.
 - **`src/`**: a Svelte 5 NIP-5D napplet (sandboxed iframe) that queues PDF print jobs on that server over NAP-CVM.
 
-Access is an **npub allowlist**. Only enabled rows in the `users` table may log in. One owner pubkey (`FIRST_ADMIN`) seeds the table, and admins manage the rest through `admin_*` tools.
+Access is an **npub allowlist**. Only enabled rows in the `users` table may log in. One persistent owner manages accounts and roles; delegated admins manage print jobs.
 
 ## Commands
 
 ```bash
 pnpm install --frozen-lockfile
 pnpm dev                     # napplet in Kehto Paja (live CVM relays; PAJA_RELAYS, VITE_PORT, VITE_PRINT_SERVER, PAJA_NO_OPEN=1)
-pnpm dev:server              # server with bun --watch (needs FIRST_ADMIN, PRINTERS)
+pnpm dev:server              # server with bun --watch (needs PRINTERS; pass the owner npub on first run)
 pnpm verify                  # test:guidance + test:server + type-check + build
 pnpm test:conformance        # build, then run napplet-conformance on dist/ (real Chromium)
 pnpm test:conformance:ui     # same, with a live runtime UI
@@ -36,9 +36,9 @@ Run the server: `FIRST_ADMIN=npub1... PRINTERS=office pnpm --filter @napplet-pri
 **Shared code.** The server imports `src/protocol.ts` (proof kind 21316, `CHUNK_BYTES` 12 KiB, `MAX_BYTES` 2 MiB, `Account` and `Job` shapes) and `src/address.ts` (nprofile/hex parsing) through `../../src/...`. Keep both files pure, with no `@napplet/sdk` imports. The default relay list exists twice, in `src/address.ts` and `server/src/keys.ts`; keep them in sync.
 
 **Server layers** (`server/src`):
-- `index.ts` wires everything together. It validates `PRINTERS` (the CUPS queue allowlist), opens SQLite, bootstraps `FIRST_ADMIN` only when `users` is empty, and connects `NostrServerTransport` with `EncryptionMode.REQUIRED` and `injectClientPubkey`. It runs `portal.expire()` every 60 s.
-- `cvm.ts` defines every MCP tool through one `tool(name, zodShape, access, run)` helper. `access` is `public`, `user` or `admin`. The CVM client pubkey (`_meta.clientPubkey`) is the *session* key. It is not the user. `auth_challenge` issues a nonce for that session. `login` checks a signed kind-21316 proof with tags `p`=server, `session`, `challenge` and `alt`="Print Portal login", then binds session→user for 1 hour. Sessions and challenges live **in memory**, so a restart signs everyone out. Tool errors are returned as `isError` text, never thrown.
-- `portal.ts` (`Portal`) holds all state and policy: the schema (`users`, `uploads`, `chunks`, `jobs`, `audit`), allowlist checks (`user()` throws unless the account exists and is enabled), admin edits with an audit row, and the "last enabled admin" invariant, which is checked inside the edit transaction. Admin rights and print rights are separate. `users.printers` is a comma-separated queue grant, so the bootstrap admin cannot print until they grant themselves a queue.
+- `index.ts` wires everything together. It validates `PRINTERS` (the CUPS queue allowlist), opens SQLite, initializes the persistent owner from a positional key, `OWNER` or `FIRST_ADMIN`, and connects `NostrServerTransport` with `EncryptionMode.REQUIRED` and `injectClientPubkey`. It runs `portal.expire()` every 60 s.
+- `cvm.ts` defines every MCP tool through one `tool(name, zodShape, access, run)` helper. `access` is `public`, `user`, `admin` or `owner`. The CVM client pubkey (`_meta.clientPubkey`) is the *session* key. It is not the user. `auth_challenge` issues a nonce for that session. `login` checks a signed kind-21316 proof with tags `p`=server, `session`, `challenge` and `alt`="Print Portal login", then binds session→user for 1 hour. Sessions and challenges live **in memory**, so a restart signs everyone out. Tool errors are returned as `isError` text, never thrown.
+- `portal.ts` (`Portal`) holds all state and policy: the schema (`users`, `uploads`, `chunks`, `jobs`, `audit`), allowlist checks (`user()` throws unless the account exists and is enabled), admin edits with an audit row, and the protected owner invariant, which is checked inside the edit transaction. Admin rights and print rights are separate. `users.printers` is a comma-separated queue grant, so the bootstrap admin cannot print until they grant themselves a queue.
 - `cups.ts` sends IPP over HTTP directly on the local Unix socket using a pure JS codec. It lists queues and submits PDFs without a subprocess. `scripts/cups.test.ts` exercises a private, throwaway `cupsd` with a paused null queue.
 
 **Print flow** (in the order the napplet calls the tools):

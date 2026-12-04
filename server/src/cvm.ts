@@ -24,7 +24,7 @@ export function makeServer(portal: Portal, serverKey: string) {
   function tool<S extends z.ZodRawShape>(
     name: string,
     shape: S,
-    access: 'public' | 'user' | 'admin',
+    access: 'public' | 'user' | 'admin' | 'owner',
     run: (args: z.infer<z.ZodObject<S>>, actor: string) => object,
   ) {
     server.registerTool(name, { inputSchema: shape }, (async (
@@ -38,7 +38,9 @@ export function makeServer(portal: Portal, serverKey: string) {
           const binding = sessions.get(session);
           if (!binding || binding.expires <= Date.now()) throw Error('Sign in again');
           actor = binding.user;
-          if (!portal.user(actor).admin && access === 'admin') throw Error('Administrator required');
+          const account = portal.user(actor);
+          if (access === 'admin' && !account.admin) throw Error('Administrator required');
+          if (access === 'owner' && !account.owner) throw Error('Server owner required');
         }
         const data = await run(args, actor);
         return { content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data };
@@ -139,12 +141,12 @@ export function makeServer(portal: Portal, serverKey: string) {
         portal.inspect(u, a.id, admin, cancel),
       );
   }
-  tool('admin_users_list', paging, 'admin', ({ offset }) => ({
+  tool('admin_users_list', paging, 'owner', ({ offset }) => ({
     queues: portal.queues,
-    users: portal.db.query('SELECT * FROM users ORDER BY pubkey LIMIT 50 OFFSET ?').all(offset),
+    users: portal.db.query('SELECT * FROM accounts ORDER BY pubkey LIMIT 50 OFFSET ?').all(offset),
   }));
-  tool('admin_users_get', { pubkey: key }, 'admin', ({ pubkey }) => {
-    const account = portal.db.query('SELECT * FROM users WHERE pubkey=?').get(pubkey);
+  tool('admin_users_get', { pubkey: key }, 'owner', ({ pubkey }) => {
+    const account = portal.db.query('SELECT * FROM accounts WHERE pubkey=?').get(pubkey);
     if (!account) throw Error('Unknown account');
     const midnight = new Date();
     midnight.setUTCHours(0, 0, 0, 0);
@@ -162,12 +164,17 @@ export function makeServer(portal: Portal, serverKey: string) {
     enabled: z.boolean(),
   };
   for (const create of [false, true])
-    tool('admin_users_' + (create ? 'add' : 'update'), policy, 'admin', (a, u) => {
+    tool('admin_users_' + (create ? 'add' : 'update'), policy, 'owner', (a, u) => {
       portal.edit(u, a.pubkey, { ...a, create });
       return {};
     });
-  tool('admin_users_set_role', { pubkey: key, admin: z.boolean() }, 'admin', (a, u) => {
+  tool('admin_users_set_role', { pubkey: key, admin: z.boolean() }, 'owner', (a, u) => {
     portal.edit(u, a.pubkey, { admin: a.admin });
+    return {};
+  });
+  tool('admin_users_remove', { pubkey: key }, 'owner', ({ pubkey }, actor) => {
+    portal.remove(actor, pubkey);
+    for (const [session, binding] of sessions) if (binding.user === pubkey) sessions.delete(session);
     return {};
   });
   return server;

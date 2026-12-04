@@ -5,6 +5,7 @@ export const MAX_BYTES = 2 * 1024 * 1024;
 export interface Account {
   pubkey: string;
   admin: number;
+  owner: number;
   enabled: number;
   printers: string;
   daily_jobs: number;

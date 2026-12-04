@@ -4,9 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "bun src/index.ts",
-    "dev": "bun --watch src/index.ts",
-    "pubkey": "bun src/keys.ts",
+    "cli": "bun src/cli.ts",
+    "start": "bun src/cli.ts serve",
+    "dev": "bun --watch src/cli.ts serve",
+    "pubkey": "bun src/cli.ts pubkey",
     "test": "bun test ./tests",
     "type-check": "tsc -p ."
   },
@@ -14,6 +15,7 @@
     "@contextvm/mcp-sdk": "^1.30.0",
     "@contextvm/sdk": "^0.14.4",
     "@pnosolutions/ipp-core": "^0.2.0",
+    "@cliffy/command": "npm:@jsr/cliffy__command@^1.3.0",
     "nostr-tools": "^2.26.0",
     "zod": "^4.0.0"
   },

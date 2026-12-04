@@ -8,18 +8,19 @@ On Linux install Bun, pnpm and a local CUPS scheduler. Configure a working CUPS 
 
 ```sh
 pnpm install --frozen-lockfile
-FIRST_ADMIN=npub1... PRINTERS=office pnpm --filter @napplet-print-portal/server start
+pnpm print-server printers
+pnpm print-server serve npub1... --printers office
 ```
 
-Replace the placeholders with your own Nostr public key and configured queue name(s). `FIRST_ADMIN` is used only for an empty database. It grants administration, not print rights. `PRINTERS` is a comma-separated allowlist. `RELAY` optionally selects comma-separated relay URLs; `DATA_DIR` sets the private database/key directory (default `server/.data/`). `PRINT_NSEC_FILE` optionally supplies the server key from a protected file; `CUPS_SOCKET` defaults to `/run/cups/cups.sock`. Run one process per data directory. Back up the database and key securely when stopped. Do not expose CUPS to the internet.
+Replace the placeholders with your own Nostr public key and configured queue name(s). `pnpm print-server --help` lists the commands; `pubkey` prints the server address. For watch mode, use `PRINTERS=office pnpm dev:server npub1...`. The positional key takes precedence over `OWNER` and the legacy `FIRST_ADMIN`. Ownership is recorded once per database. On the first start after upgrading an existing database, supply an existing enabled administrator as owner. Later starts need no owner argument, and supplying a different key does not transfer ownership. `PRINTERS` is a comma-separated allowlist. `RELAY` optionally selects comma-separated relay URLs; `DATA_DIR` sets the private database/key directory (default `server/.data/`). `PRINT_NSEC_FILE` optionally supplies the server key from a protected file; `CUPS_SOCKET` defaults to `/run/cups/cups.sock`. Run one process per data directory. Back up the database and key securely when stopped. Do not expose CUPS to the internet.
 
 ## Use the napplet
 
 Run `pnpm dev` for a Paja preview or load the built `dist/index.html` in a compatible shell. Paste the **server nprofile** printed on startup. Sign in with your shell's Nostr user. The shell needs `identity`, `outbox`, `cvm` and `fs`; `theme` is optional. Login publishes a short-lived signed challenge to the server's relays and sends it over CVM; the proof contains no document information. Each session lasts one hour. There is no reusable print password.
 
-As admin, add a user's npub, select their queues, and set their maximum jobs per UTC day. Edit your own account to grant yourself printing. Users choose a PDF (up to 2 MiB), choose a queue and press Print. The portal uses the queue's default print settings. Transfers use 12 KiB chunks, digest verification and 15-minute upload expiry. Retry a lost submit response with **Retry same job**. Check My jobs before starting a new upload after reloading. Accepted means handed to CUPS; use **Check status** for a fresh CUPS reading. Unknown means the handoff cannot be confirmed: check the printer before reprinting. Job counts include uncertain handoffs and cancellations.
+As owner, open Accounts, add a user's npub, select their queues, and set their maximum jobs per UTC day. Edit your own account to grant yourself printing. Users choose a PDF (up to 2 MiB), choose a queue and press Print. The portal uses the queue's default print settings. Transfers use 12 KiB chunks, digest verification and 15-minute upload expiry. Retry a lost submit response with **Retry same job**. Check My jobs before starting a new upload after reloading. Accepted means handed to CUPS; use **Check status** for a fresh CUPS reading. Unknown means the handoff cannot be confirmed: check the printer before reprinting. Job counts include uncertain handoffs and cancellations.
 
-Admins can inspect and cancel jobs under All jobs and manage grants, enabled status, quotas and administrator roles under Users. The last enabled administrator cannot be removed. The SQLite audit table records committed admin changes. Jobs use opaque IDs in CUPS; the original filename stays in the napplet. Staged bytes are removed on handoff or expiry; application metadata is retained locally.
+Admins can inspect and cancel jobs under All jobs. Only the owner can add or remove accounts, manage queue grants and quotas, or promote and demote admins. The owner cannot be disabled, removed or demoted. Removing a user revokes their sessions and drops pending uploads; job and audit history is retained. The SQLite audit table records committed admin changes. Jobs use opaque IDs in CUPS; the original filename stays in the napplet. Staged bytes are removed on handoff or expiry; application metadata is retained locally.
 
 ## Verify
 
