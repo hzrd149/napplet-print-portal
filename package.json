@@ -30,11 +30,11 @@
     "@napplet/core": "^0.45.0",
     "@napplet/nap": "^0.45.0",
     "@napplet/vite-plugin": "^0.18.0",
-    "@sveltejs/vite-plugin-svelte": "^5.1.1",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "nostr-tools": "^2.26.1",
     "svelte-check": "^4.7.9",
-    "typescript": "^5.9.3",
-    "vite": "^6.4.6"
+    "typescript": "^6.0.3",
+    "vite": "^8.4.1"
   },
   "packageManager": "pnpm@10.8.0",
   "license": "MIT"
