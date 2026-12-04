@@ -3,6 +3,7 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig, type Plugin } from 'vite';
 import { nip5aManifest } from '@napplet/vite-plugin';
 import { PRINT_ARCHETYPE, PRINT_OPEN, PRINT_OPEN_PARAMS } from './src/intent.js';
+import { domains, OPTIONAL_NAPS, REQUIRED_NAPS } from './src/naps.js';
 
 /**
  * pdf.js names several internal methods `fetch` (e.g. `xref.fetch(ref)`) and
@@ -38,8 +39,9 @@ export default defineConfig({
       nappletType: 'napplet-print-portal',
       title: 'Print Portal',
       description: 'Private document printing over ContextVM',
-      requires: ['cvm', 'identity', 'outbox'],
-      optional: ['fs', 'theme', 'storage', 'common', 'intent'],
+      // src/naps.ts also drives the notice shown in shells that lack a required domain.
+      requires: domains(REQUIRED_NAPS),
+      optional: domains(OPTIONAL_NAPS),
       // NAP-INTENT: `napplet:print/open` with a `server` opens that print server.
       archetypes: [{ slug: PRINT_ARCHETYPE, convention: PRINT_OPEN, params: [...PRINT_OPEN_PARAMS] }],
       // 256 px keeps the embedded data URL small; assets/icon-512.png is the store icon.

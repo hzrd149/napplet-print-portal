@@ -223,6 +223,48 @@ fieldset.group {
   border-radius: var(--radius);
 }
 
+/* --- Unsupported shell notice --- */
+
+.unsupported {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+}
+
+.unsupported p {
+  margin: 0;
+}
+
+.unsupported .warning {
+  color: #a33;
+  font-weight: bold;
+}
+
+ul.naps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-2);
+}
+
+ul.naps li {
+  display: grid;
+  grid-template-columns: 1.25em minmax(0, 1fr);
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+ul.naps .mark {
+  font-weight: bold;
+  text-align: center;
+}
+
+ul.naps li.missing .mark,
+ul.naps li.missing b {
+  color: #a33;
+}
+
 .row {
   display: flex;
   flex-wrap: wrap;
