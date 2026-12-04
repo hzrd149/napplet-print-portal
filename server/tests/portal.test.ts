@@ -4,16 +4,18 @@ import { createHash } from 'node:crypto';
 import { Client } from '@contextvm/mcp-sdk/client/index.js';
 import { InMemoryTransport } from '@contextvm/mcp-sdk/inMemory.js';
 import { generateSecretKey, getPublicKey, finalizeEvent } from 'nostr-tools/pure';
-import { Portal } from '../src/portal.ts';
+import { Portal, PrintRejected } from '../src/portal.ts';
 import { makeServer } from '../src/cvm.ts';
 import { PROOF_KIND } from '../../src/protocol.ts';
 
 test('two accounts: provision, authenticate, upload, retry, cancel and revoke', async () => {
   const db = new Database(':memory:');
   let printed = 0;
+  let finished = new Map<string, { id: number; status: string }>();
   const portal = new Portal(db, ['office'], {
     submit: async () => ++printed,
     inspect: async (_id, _printer, _cupsId, cancel) => (cancel ? 'cancellation requested' : 'queued'),
+    finished: async () => finished,
   });
   const alice = generateSecretKey(),
     bob = generateSecretKey(),
@@ -69,6 +71,12 @@ test('two accounts: provision, authenticate, upload, retry, cancel and revoke', 
       call(session, 'admin_printers_grant', { printer, pubkey, granted });
     await grant(bobSession, user, false);
     expect(portal.db.query('SELECT printers FROM users WHERE pubkey=?').get(user)).toEqual({ printers: '' });
+    await call(aliceSession, 'admin_users_update', { pubkey: user, daily_jobs: 2 });
+    expect(portal.user(user)).toMatchObject({ daily_jobs: 2, printers: '' });
+    await expect(call(aliceSession, 'admin_users_update', {
+      pubkey: user, printers: ['office'], previous_printers: 'office',
+    })).rejects.toThrow('Printer grants changed');
+    await call(aliceSession, 'admin_users_update', { pubkey: user, daily_jobs: 1 });
     await grant(bobSession, user, true);
     await grant(bobSession, user, true);
     expect(portal.db.query('SELECT printers FROM users WHERE pubkey=?').get(user)).toEqual({ printers: 'office' });
@@ -109,6 +117,18 @@ test('two accounts: provision, authenticate, upload, retry, cancel and revoke', 
     expect((await call(aliceSession, 'admin_jobs_cancel', { id: job.id })).status).toBe(
       'cancellation requested',
     );
+    expect((await call(aliceSession, 'admin_printers_list')).printers).toEqual([
+      { name: 'office', active: 1, today: 1 },
+    ]);
+    finished = new Map([[job.id, { id: 2, status: 'cancelled' }]]);
+    expect((await call(aliceSession, 'admin_printers_list')).printers).toEqual([
+      { name: 'office', active: 1, today: 1 },
+    ]);
+    finished.set(job.id, { id: 1, status: 'cancelled' });
+    expect((await call(aliceSession, 'admin_printers_list')).printers).toEqual([
+      { name: 'office', active: 0, today: 1 },
+    ]);
+    expect(portal.job(job.id)?.status).toBe('cancelled');
     const second = getPublicKey(generateSecretKey());
     await login(bob, second);
     expect((await call(second, 'jobs_list')).jobs).toHaveLength(1);
@@ -124,4 +144,43 @@ test('two accounts: provision, authenticate, upload, retry, cancel and revoke', 
     await server.close();
     db.close();
   }
+});
+
+test('a confirmed rejection frees quota; an uncertain handoff remains idempotent and counts', async () => {
+  using db = new Database(':memory:');
+  let submissions = 0;
+  const portal = new Portal(db, ['office'], {
+    async submit() {
+      if (++submissions === 1) throw new PrintRejected('Queue rejected the job');
+      throw Error('Receipt lost');
+    },
+    inspect: async () => 'unknown',
+    finished: async () => { throw Error('Scheduler unavailable'); },
+  });
+  const user = getPublicKey(generateSecretKey());
+  portal.bootstrap(user);
+  portal.edit(user, user, { printers: ['office'], daily_jobs: 1 });
+
+  function stage() {
+    const bytes = Buffer.from('%PDF-1.4\nfixture');
+    const id = crypto.randomUUID();
+    portal.begin(user, id, bytes.length, createHash('sha256').update(bytes).digest('hex'));
+    portal.put(user, id, 0, bytes.toString('base64'));
+    return id;
+  }
+
+  const rejected = stage();
+  expect((await portal.submit(user, rejected, 'office')).status).toBe('rejected');
+  expect((await portal.submit(user, rejected, 'office')).status).toBe('rejected');
+  expect((await portal.inspect(user, rejected, false, false)).status).toBe('rejected');
+  expect(portal.jobsToday(user)).toBe(0);
+  expect(await portal.printerStats()).toEqual([{ name: 'office', active: 0, today: 0 }]);
+
+  const uncertain = stage();
+  expect((await portal.submit(user, uncertain, 'office')).status).toBe('unknown');
+  expect((await portal.submit(user, uncertain, 'office')).status).toBe('unknown');
+  expect(portal.jobsToday(user)).toBe(1);
+  expect(await portal.printerStats()).toEqual([{ name: 'office', active: 1, today: 1 }]);
+  await expect(portal.submit(user, stage(), 'office')).rejects.toThrow('Daily job quota reached');
+  expect(submissions).toBe(2);
 });

@@ -1,11 +1,17 @@
 import { Database } from 'bun:sqlite';
 import { createHash } from 'node:crypto';
-import { CHUNK_BYTES, MAX_BYTES, type Account, type Job } from '../../src/protocol.ts';
+import { CHUNK_BYTES, MAX_BYTES, TERMINAL_JOB_STATUSES, type Account, type Job } from '../../src/protocol.ts';
+
+/** A definitive negative Print-Job response from CUPS. */
+export class PrintRejected extends Error {}
 
 export interface Queue {
   submit(printer: string, title: string, pdf: Buffer): Promise<number>;
   inspect(title: string, printer: string, cupsId: number | null, cancel: boolean): Promise<string>;
+  finished(printer: string): Promise<Map<string, { id: number; status: string }>>;
 }
+
+const unfinishedJob = `status NOT IN ('${TERMINAL_JOB_STATUSES.join("','")}')`;
 
 interface StoredJob extends Job {
   cups_id: number | null;
@@ -61,6 +67,7 @@ export class Portal {
       admin?: boolean;
       enabled?: boolean;
       printers?: string[];
+      previous_printers?: string;
       daily_jobs?: number;
     },
   ) {
@@ -73,6 +80,8 @@ export class Portal {
         const before = this.db.query<Account, [string]>('SELECT * FROM users WHERE pubkey=?').get(key);
         if (!before) throw Error('Unknown account');
         if (change.printers?.some((p) => !this.queues.includes(p))) throw Error('Unknown queue');
+        if (change.printers && change.previous_printers !== undefined && change.previous_printers !== before.printers)
+          throw Error('Printer grants changed. Refresh and reopen this account before editing its grants.');
         this.db.run('UPDATE users SET admin=?,enabled=?,printers=?,daily_jobs=? WHERE pubkey=?', [
           Number(change.admin ?? before.admin),
           Number(change.enabled ?? before.enabled),
@@ -104,20 +113,49 @@ export class Portal {
       })
       .immediate();
   }
-  /** Per-queue activity for the printers view: unfinished jobs and jobs since UTC midnight. */
-  printerStats() {
+  /** Refresh known terminal states in one CUPS lookup per queue with pending jobs. */
+  async printerStats() {
+    const pending = this.db.query<StoredJob, []>(`SELECT * FROM jobs WHERE ${unfinishedJob}`).all();
+    const byQueue = Map.groupBy(pending, (job) => job.printer);
+    const lookups = await Promise.all(this.queues.filter((name) => byQueue.has(name)).map(async (name) => ({
+      jobs: byQueue.get(name)!,
+      // An unavailable scheduler or expired CUPS history leaves the last known status intact.
+      finished: await this.cups.finished(name).catch(() => null),
+    })));
+    const markFinished = this.db.query(
+      `UPDATE jobs SET status=?,cups_id=COALESCE(cups_id,?) WHERE id=? AND ${unfinishedJob}
+        AND (cups_id IS NULL OR cups_id=?)`,
+    );
+    this.db.transaction(() => {
+      for (const { jobs, finished } of lookups) {
+        if (!finished) continue;
+        for (const job of jobs) {
+          const match = finished.get(job.id);
+          if (match) markFinished.run(match.status, match.id, job.id, match.id);
+        }
+      }
+    })();
     const midnight = new Date();
     midnight.setUTCHours(0, 0, 0, 0);
     const rows = this.db
       .query<{ printer: string; active: number; today: number }, [number]>(
-        `SELECT printer, SUM(status NOT IN ('completed','cancelled','failed')) AS active,
-          SUM(created>=?) AS today FROM jobs GROUP BY printer`,
+        `SELECT printer, SUM(${unfinishedJob}) AS active,
+          SUM(created>=? AND status<>'rejected') AS today FROM jobs GROUP BY printer`,
       )
       .all(midnight.getTime());
     return this.queues.map((name) => {
       const row = rows.find((r) => r.printer === name);
       return { name, active: row?.active ?? 0, today: row?.today ?? 0 };
     });
+  }
+  jobsToday(owner: string) {
+    const midnight = new Date();
+    midnight.setUTCHours(0, 0, 0, 0);
+    return this.db
+      .query<{ n: number }, [string, number]>(
+        "SELECT COUNT(*) n FROM jobs WHERE owner=? AND created>=? AND status<>'rejected'",
+      )
+      .get(owner, midnight.getTime())!.n;
   }
   expire() {
     this.db.run('DELETE FROM uploads WHERE expires<=?', [Date.now()]);
@@ -203,12 +241,7 @@ export class Portal {
       throw Error('Incomplete upload or invalid PDF');
     this.db
       .transaction(() => {
-        const midnight = new Date();
-        midnight.setUTCHours(0, 0, 0, 0);
-        const used = this.db
-          .query<{ n: number }, [string, number]>('SELECT COUNT(*) n FROM jobs WHERE owner=? AND created>=?')
-          .get(owner, midnight.getTime())!;
-        if (used.n >= user.daily_jobs) throw Error('Daily job quota reached');
+        if (this.jobsToday(owner) >= user.daily_jobs) throw Error('Daily job quota reached');
         this.db.run('INSERT INTO jobs VALUES(?,?,?,?,?,NULL)', [id, owner, printer, 'unknown', Date.now()]);
         this.db.run('DELETE FROM uploads WHERE id=?', [id]);
       })
@@ -217,8 +250,11 @@ export class Portal {
     try {
       const cupsId = await this.cups.submit(printer, id, pdf);
       this.db.run("UPDATE jobs SET status=CASE WHEN status='unknown' THEN 'accepted' ELSE status END,cups_id=? WHERE id=?", [cupsId, id]);
-    } catch {
-      /* A lost CUPS receipt does not mean nothing printed. */
+    } catch (error) {
+      if (error instanceof PrintRejected) {
+        this.db.run("UPDATE jobs SET status='rejected' WHERE id=? AND status='unknown'", [id]);
+      }
+      // Other errors may mean a lost receipt; leave the recorded handoff uncertain.
     }
     return this.job(id)!;
   }
@@ -226,7 +262,7 @@ export class Portal {
     const user = this.user(actor);
     const job = this.job(id);
     if (!job || (all ? !user.admin : job.owner !== actor)) throw Error('Job unavailable');
-    if (!['completed', 'cancelled', 'failed'].includes(job.status)) {
+    if (!TERMINAL_JOB_STATUSES.includes(job.status)) {
       const status = await this.cups.inspect(id, job.printer, job.cups_id, cancel);
       this.db.run('UPDATE jobs SET status=? WHERE id=? AND status=?', [status, id, job.status]);
     }

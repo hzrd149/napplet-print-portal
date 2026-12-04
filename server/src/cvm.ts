@@ -150,12 +150,16 @@ export function makeServer(portal: Portal, serverKey: string) {
         portal.inspect(u, a.id, admin, cancel),
       );
   }
-  tool('admin_printers_list', paging, 'admin', ({ offset }) => ({
-    printers: portal.printerStats(),
-    users: portal.db
-      .query('SELECT pubkey,admin,owner,enabled,printers FROM accounts ORDER BY pubkey LIMIT 50 OFFSET ?')
-      .all(offset),
-  }));
+  tool('admin_printers_list', paging, 'admin', async ({ offset }, actor) => {
+    const printers = await portal.printerStats();
+    if (!portal.user(actor).admin) throw Error('Administrator required');
+    return {
+      printers,
+      users: portal.db
+        .query('SELECT pubkey,admin,owner,enabled,printers FROM accounts ORDER BY pubkey LIMIT 50 OFFSET ?')
+        .all(offset),
+    };
+  });
   tool(
     'admin_printers_grant',
     { printer: z.string().max(128), pubkey: key, granted: z.boolean() },
@@ -172,14 +176,7 @@ export function makeServer(portal: Portal, serverKey: string) {
   tool('admin_users_get', { pubkey: key }, 'owner', ({ pubkey }) => {
     const account = portal.db.query('SELECT * FROM accounts WHERE pubkey=?').get(pubkey);
     if (!account) throw Error('Unknown account');
-    const midnight = new Date();
-    midnight.setUTCHours(0, 0, 0, 0);
-    return {
-      account,
-      usage: portal.db
-        .query('SELECT COUNT(*) AS jobs_today FROM jobs WHERE owner=? AND created>=?')
-        .get(pubkey, midnight.getTime()),
-    };
+    return { account, usage: { jobs_today: portal.jobsToday(pubkey) } };
   });
   const policy = {
     pubkey: key,
@@ -187,11 +184,20 @@ export function makeServer(portal: Portal, serverKey: string) {
     daily_jobs: z.number().int().min(0).max(10000),
     enabled: z.boolean(),
   };
-  for (const create of [false, true])
-    tool('admin_users_' + (create ? 'add' : 'update'), policy, 'owner', (a, u) => {
-      portal.edit(u, a.pubkey, { ...a, create });
-      return {};
-    });
+  tool('admin_users_add', policy, 'owner', (a, u) => {
+    portal.edit(u, a.pubkey, { ...a, create: true });
+    return {};
+  });
+  tool('admin_users_update', {
+    pubkey: key,
+    printers: policy.printers.optional(),
+    previous_printers: z.string().optional(),
+    daily_jobs: policy.daily_jobs.optional(),
+    enabled: policy.enabled.optional(),
+  }, 'owner', (a, u) => {
+    portal.edit(u, a.pubkey, a);
+    return {};
+  });
   tool('admin_users_set_role', { pubkey: key, admin: z.boolean() }, 'owner', (a, u) => {
     portal.edit(u, a.pubkey, { admin: a.admin });
     return {};

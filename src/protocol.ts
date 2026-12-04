@@ -1,6 +1,7 @@
 export const PROOF_KIND = 21316;
 export const CHUNK_BYTES = 12 * 1024;
 export const MAX_BYTES = 2 * 1024 * 1024;
+export const TERMINAL_JOB_STATUSES = ['completed', 'cancelled', 'failed', 'rejected'];
 
 export interface Account {
   pubkey: string;

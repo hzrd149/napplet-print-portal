@@ -7,10 +7,9 @@
   import { forget, remember, type RecentServer } from '../recent.js';
   import { npub, shortKey as short } from '../names.js';
   import { label, nameOf } from '../profiles.svelte.js';
-  import { CHUNK_BYTES, type Account, type Job, type PrinterAccess, type PrinterStats } from '../protocol.js';
+  import { CHUNK_BYTES, TERMINAL_JOB_STATUSES, type Account, type Job, type PrinterAccess, type PrinterStats } from '../protocol.js';
   let { user }: { user: string } = $props();
   const PAGE = 50;
-  const TERMINAL = ['completed', 'cancelled', 'failed'];
   const LOGIN_STEPS = [
     { id: 'contact', label: 'Contact print server', detail: 'Contacting the print server over Nostr…' },
     { id: 'sign', label: 'Sign login proof', detail: 'Signing the login proof. Approve it in your host app if asked.' },
@@ -62,8 +61,7 @@
   let jobs = $state.raw<Job[]>([]),
     users = $state.raw<Account[]>([]),
     queues = $state.raw<string[]>([]);
-  let selectedJob = $state(''),
-    selectedUser = $state('');
+  let selectedJob = $state('');
   // Admin printers view: queue stats, a page of accounts with their grants, and
   // an optional printer filter for the all-jobs list.
   let stats = $state.raw<PrinterStats[]>([]),
@@ -71,14 +69,15 @@
     accessOffset = $state(0),
     selectedPrinter = $state(''),
     jobPrinter = $state('');
-  let editing = $state(false),
+  let original = $state.raw<Account>(),
     target = $state(''),
     grants = $state<string[]>([]),
     limit = $state(10),
     enabled = $state(true);
 
   const job = $derived(jobs.find((row) => row.id === selectedJob));
-  const account = $derived(users.find((row) => row.pubkey === selectedUser));
+  const editing = $derived(!!original);
+  const account = $derived(users.find((row) => row.pubkey === original?.pubkey));
   const targetKey = $derived.by(() => {
     try {
       return parsePubkey(target);
@@ -138,12 +137,12 @@
     access = page.users;
     if (!stats.some((row) => row.name === selectedPrinter)) selectedPrinter = stats[0]?.name ?? '';
   }
-  async function refresh() {
+  async function refresh(account = me) {
     printers = (await api.call<{ printers: string[] }>('printers_list')).printers;
     if (!printers.includes(printer)) printer = printers[0] ?? '';
     await listJobs();
-    if (me?.admin) await listPrinters();
-    if (me?.owner) {
+    if (account?.admin) await listPrinters();
+    if (account?.owner) {
       const page = await api.call<{ users: Account[]; queues: string[] }>('admin_users_list', {
         offset: userOffset,
       });
@@ -152,17 +151,20 @@
     }
   }
   async function connect() {
+    const serverAddress = address;
     signIn = { step: 0 };
     try {
-      api = client(address, user);
+      api = client(serverAddress, user);
       const account = await api.login((step) => (signIn = { step: stepIndex(step) }));
       signIn = { step: stepIndex('load') };
       // Prefer the queue last used on this server; refresh() keeps it if still granted.
-      const { pubkey } = parseServerAddress(address);
+      const { pubkey } = parseServerAddress(serverAddress);
       printer = recent.find((row) => row.pubkey === pubkey)?.printer ?? '';
+      await refresh(account);
+      address = serverAddress;
       me = account;
-      await refresh();
     } catch (e) {
+      resetConnection();
       signIn = { step: signIn?.step ?? 0, error: e instanceof Error ? e.message : String(e) };
       throw e;
     }
@@ -174,20 +176,29 @@
     try {
       await api.call('logout');
     } finally {
-      me = undefined;
-      file = undefined;
-      attempted = false;
-      all = false;
-      offset = 0;
-      userOffset = 0;
-      accessOffset = 0;
-      jobPrinter = '';
-      selectedPrinter = '';
-      tab = 'print';
-      selectedJob = '';
-      selectedUser = '';
-      edit();
+      resetConnection();
     }
+  }
+  function resetConnection() {
+    me = undefined;
+    printers = [];
+    printer = '';
+    jobs = [];
+    users = [];
+    queues = [];
+    stats = [];
+    access = [];
+    file = undefined;
+    attempted = false;
+    all = false;
+    offset = 0;
+    userOffset = 0;
+    accessOffset = 0;
+    jobPrinter = '';
+    selectedPrinter = '';
+    tab = 'print';
+    selectedJob = '';
+    edit();
   }
   async function print() {
     if (!file || !printer) return;
@@ -214,26 +225,34 @@
     keepRecent(remember(recent, address, Date.now(), printer));
     file = undefined;
     attempted = false;
-    message = `Job ${job.status}`;
+    message = job.status === 'rejected' ? 'CUPS rejected the print job' : `Job ${job.status}`;
     selectedJob = job.id;
     await listJobs();
   }
   function edit(account?: Account) {
-    editing = !!account;
-    selectedUser = account?.pubkey ?? '';
+    original = account;
     target = account?.pubkey ?? '';
     limit = account?.daily_jobs ?? 10;
     enabled = !!(account?.enabled ?? true);
     grants = account?.printers.split(',').filter(Boolean) ?? [];
   }
   async function save() {
-    await api.call(editing ? 'admin_users_update' : 'admin_users_add', {
-      pubkey: parsePubkey(target),
-      // `grants` is a deep $state proxy (bind:group); postMessage cannot clone proxies.
-      printers: $state.snapshot(grants),
-      daily_jobs: limit,
-      enabled,
-    });
+    const pubkey = parsePubkey(target);
+    if (limit === undefined || !Number.isInteger(limit) || limit < 0 || limit > 10000)
+      throw Error('Enter a daily job limit from 0 to 10000');
+    const printers = [...grants];
+    if (original) {
+      const before = original.printers.split(',').filter(Boolean);
+      const grantsChanged = printers.length !== before.length || printers.some((p) => !before.includes(p));
+      await api.call('admin_users_update', {
+        pubkey,
+        ...(grantsChanged ? { printers, previous_printers: original.printers } : {}),
+        ...(limit !== original.daily_jobs ? { daily_jobs: limit } : {}),
+        ...(enabled !== !!original.enabled ? { enabled } : {}),
+      });
+    } else {
+      await api.call('admin_users_add', { pubkey, printers, daily_jobs: limit, enabled });
+    }
     message = editing ? 'Account saved' : 'Account added';
     edit();
     await refresh();
@@ -458,7 +477,7 @@
                 <div class="row">
                   <button disabled={!job} onclick={() => job && act(() => inspect(job, false))}>Check status</button>
                   <button
-                    disabled={!job || TERMINAL.includes(job.status)}
+                    disabled={!job || TERMINAL_JOB_STATUSES.includes(job.status)}
                     onclick={() => job && act(() => inspect(job, true))}>Cancel job</button
                   >
                   <span class="grow"></span>
@@ -496,7 +515,7 @@
                       onkeydown={(e) => onEnter(e, () => (selectedPrinter = row.name))}
                     >
                       <span class="ellipsis">{row.name}</span>
-                      <span class="status">{row.active} active</span>
+                      <span class="status" title="Includes jobs whose final status could not be confirmed">{row.active} unfinished</span>
                       <span class="meta ellipsis">
                         {row.today} today · {access.filter((a) => holds(a, row.name)).length} with access
                       </span>
@@ -589,7 +608,7 @@
                     <li
                       role="option"
                       tabindex="0"
-                      aria-selected={row.pubkey === selectedUser}
+                      aria-selected={row.pubkey === original?.pubkey}
                       onclick={() => edit(row)}
                       onkeydown={(e) => onEnter(e, () => edit(row))}
                     >
@@ -646,7 +665,7 @@
                     <input id="limit" type="number" min="0" max="10000" bind:value={limit} />
                   </div>
                   <div class="row">
-                    <input id="enabled" type="checkbox" disabled={!!account?.owner} bind:checked={enabled} />
+                    <input id="enabled" type="checkbox" disabled={!!original?.owner} bind:checked={enabled} />
                     <label for="enabled">Enabled</label>
                   </div>
                   {#if queues.length}

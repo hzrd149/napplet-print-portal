@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cups, listQueues } from '../server/src/cups.ts';
+import { PrintRejected } from '../server/src/portal.ts';
 
 test('private scheduler: discover, print, recover missing receipt, cancel', async () => {
   const root = mkdtempSync(join(tmpdir(), 'portal-cups-'));
@@ -55,12 +56,15 @@ Allow all
     execFileSync('cupsdisable', ['-h', socket, 'smoke']);
     expect(await listQueues()).toEqual(['smoke']);
     const title = crypto.randomUUID();
-    const id = await cups.submit('smoke', title, Buffer.from('%PDF-1.4\n%%EOF\n'));
+    const pdf = Buffer.from('%PDF-1.4\n%%EOF\n');
+    await expect(cups.submit('missing', title, pdf)).rejects.toThrow(PrintRejected);
+    const id = await cups.submit('smoke', title, pdf);
     expect(await cups.inspect(title, 'smoke', id, false)).toBe('queued');
     expect(await cups.inspect('different job', 'smoke', id, true)).toBe('unknown');
     expect(await cups.inspect(title, 'smoke', null, false)).toBe('queued');
     expect(await cups.inspect(title, 'smoke', null, true)).toBe('cancellation requested');
     expect(await cups.inspect(title, 'smoke', id, false)).toBe('cancelled');
+    expect((await cups.finished('smoke')).get(title)).toEqual({ id, status: 'cancelled' });
   } finally {
     if (original === undefined) delete process.env.CUPS_SOCKET;
     else process.env.CUPS_SOCKET = original;

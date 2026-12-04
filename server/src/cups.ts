@@ -11,7 +11,7 @@ import {
   type IppOperationId,
   type IppResponse,
 } from '@pnosolutions/ipp-core';
-import type { Queue } from './portal.ts';
+import { PrintRejected, type Queue } from './portal.ts';
 
 // CUPS extension outside the codec's enum of standard IPP operations.
 const GET_PRINTERS = 0x4002;
@@ -119,6 +119,16 @@ function queueRequest(printer: string, operation: IppOperationId, attrs: IppAttr
   );
 }
 
+const jobAttributes = attr(IppTag.Keyword, 'requested-attributes', [
+  'job-id', 'job-name', 'job-state', 'job-printer-uri',
+]);
+
+function jobsOnQueue(response: IppResponse, printer: string) {
+  const suffix = '/' + encodeURIComponent(printer);
+  return groups(response, IppTag.JobAttributes)
+    .filter((job) => typeof job['job-printer-uri'] === 'string' && job['job-printer-uri'].endsWith(suffix));
+}
+
 export const cups: Queue = {
   async submit(printer, title, pdf) {
     const result = await queueRequest(
@@ -130,9 +140,24 @@ export const cups: Queue = {
       ],
       pdf,
     );
+    if (result.statusCode >= 0x0400 && result.statusCode < 0x0600)
+      throw new PrintRejected(`CUPS rejected the print job (IPP 0x${result.statusCode.toString(16)})`);
     const id = groups(result, IppTag.JobAttributes)[0]?.['job-id'];
     if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1) throw Error('Missing CUPS receipt');
     return id;
+  },
+  async finished(printer) {
+    const result = await queueRequest(printer, IppOperation.GetJobs, [
+      attr(IppTag.Keyword, 'which-jobs', 'completed'),
+      jobAttributes,
+    ]);
+    const finished = new Map<string, { id: number; status: string }>();
+    for (const job of jobsOnQueue(result, printer)) {
+      const { 'job-name': title, 'job-id': id, 'job-state': state } = job;
+      if (typeof title === 'string' && typeof id === 'number' && typeof state === 'number' && state >= 7 && states[state])
+        finished.set(title, { id, status: states[state] });
+    }
+    return finished;
   },
   async inspect(title, printer, cupsId, cancel) {
     const lookup =
@@ -140,22 +165,14 @@ export const cups: Queue = {
     const result = await queueRequest(
       printer,
       cupsId === null ? IppOperation.GetJobs : IppOperation.GetJobAttributes,
-      [
-        lookup,
-        attr(IppTag.Keyword, 'requested-attributes', ['job-id', 'job-name', 'job-state', 'job-printer-uri']),
-      ],
+      [lookup, jobAttributes],
     );
     if (
       result.statusCode === IppStatusCode.ClientErrorNotFound ||
       result.statusCode === IppStatusCode.ClientErrorGone
     )
       return 'unknown';
-    const job = groups(result, IppTag.JobAttributes).find(
-      (g) =>
-        g['job-name'] === title &&
-        typeof g['job-printer-uri'] === 'string' &&
-        g['job-printer-uri'].endsWith('/' + encodeURIComponent(printer)),
-    );
+    const job = jobsOnQueue(result, printer).find((g) => g['job-name'] === title);
     const id = job?.['job-id'],
       state = job?.['job-state'];
     if (typeof id !== 'number' || typeof state !== 'number' || (cupsId !== null && id !== cupsId))
