@@ -45,7 +45,9 @@ The server travels only as a text query parameter in the convention URI; no part
 await intent.open('napplet:print/open?server=nprofile1…');
 ```
 
-To share a Kehto Paja link that opens the napplet on your server, run:
+Admins can also share from the napplet: on the Printers tab, **Share…** opens a dialog with the NAP-INTENT URI and a public Kehto Paja link (`https://kehto.github.io/web/paja/`) for the connected server. Each can be selected or copied. If the host blocks the clipboard, Copy selects the text for a manual copy. Set `VITE_NAPPLET_POINTER` to the published napplet's naddr or nevent at build time so the link names this app; without it, Paja uses the recipient's installed `print` handler.
+
+To print the same Paja link from the server, run:
 
 ```bash
 bun run cli link --napplet naddr1…   # the napplet's published naddr or nevent

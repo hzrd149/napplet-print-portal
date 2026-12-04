@@ -441,7 +441,8 @@ fieldset.group {
 
 /* --- Modal progress dialog (native <dialog>, XP chrome) --- */
 
-dialog.progress-dialog {
+dialog.progress-dialog,
+dialog.share-dialog {
   box-sizing: border-box;
   /* A steady width while the step text changes. Only a frame narrower than
    * the minimum shrinks it, and then it keeps an 8px margin each side. */
@@ -458,23 +459,40 @@ dialog.progress-dialog {
   background: var(--surface);
 }
 
-dialog.progress-dialog::backdrop {
+dialog.progress-dialog::backdrop,
+dialog.share-dialog::backdrop {
   background: rgb(0 0 0 / 0.3);
 }
 
-dialog.progress-dialog .window-body {
+dialog.progress-dialog .window-body,
+dialog.share-dialog .window-body {
   display: grid;
   gap: var(--space-3);
   margin: 0;
   padding: var(--space-3) var(--space-3) var(--space-2);
 }
 
-dialog.progress-dialog .xp-dialog-buttons {
+dialog.progress-dialog .xp-dialog-buttons,
+dialog.share-dialog .xp-dialog-buttons {
   margin-top: 0;
 }
 
-dialog.progress-dialog .xp-dialog-buttons button {
+dialog.progress-dialog .xp-dialog-buttons button,
+dialog.share-dialog .xp-dialog-buttons button {
   min-width: 80px;
+}
+
+dialog.share-dialog {
+  width: clamp(320px, 70vw, 560px);
+}
+
+.share-field textarea {
+  box-sizing: border-box;
+  width: 100%;
+  resize: none;
+  font-family: monospace;
+  font-size: var(--font-size-small);
+  word-break: break-all;
 }
 
 .steps {

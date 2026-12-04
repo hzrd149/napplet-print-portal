@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { serverAddress } from '../../src/address.ts';
-import { intentServer, PAJA_URL, pajaIntentLink, PRINT_OPEN } from '../../src/intent.ts';
+import { intentServer, PAJA_URL, pajaIntentLink, PRINT_OPEN, printOpenUri } from '../../src/intent.ts';
 
 const pubkey = 'ab'.repeat(32);
 const nprofile = serverAddress({ pubkey, relays: ['wss://relay.example.com'] });
@@ -34,6 +34,11 @@ describe('napplet:print/open', () => {
       expect(decoded).not.toMatch(/[{}\[\]"]/);
       expect(() => JSON.parse(url.searchParams.get('intent')!)).toThrow();
     }
+  });
+
+  test('builds the queried convention URI', () => {
+    expect(printOpenUri(` nostr:${nprofile}`)).toBe(`${PRINT_OPEN}?server=${nprofile}`);
+    expect(() => printOpenUri('nope')).toThrow();
   });
 
   test('omits the pointer when none is given and refuses bad input', () => {

@@ -30,6 +30,13 @@ export function intentServer(payload: unknown): string | undefined {
   }
 }
 
+/** The queryless convention plus the server as its one text query parameter. */
+export function printOpenUri(server: string): string {
+  const address = intentServer({ server });
+  if (!address) throw Error('Enter a server nprofile or a 64-character hex pubkey');
+  return `${PRINT_OPEN}?server=${encodeURIComponent(address)}`;
+}
+
 /**
  * A Kehto Paja link that opens the napplet `naddr` (or `nevent`) with a
  * `napplet:print/open` intent for `server`. The server rides as a text query
@@ -38,12 +45,11 @@ export function intentServer(payload: unknown): string | undefined {
  * the `print` archetype.
  */
 export function pajaIntentLink(server: string, pointer?: string, base = PAJA_URL): string {
-  const address = intentServer({ server });
-  if (!address) throw Error('Enter a server nprofile or a 64-character hex pubkey');
+  const uri = printOpenUri(server);
   const url = new URL(base);
   url.search = '';
   url.hash = '';
-  const pairs = [`intent=${encodeURIComponent(`${PRINT_OPEN}?server=${encodeURIComponent(address)}`)}`];
+  const pairs = [`intent=${encodeURIComponent(uri)}`];
   const target = pointer?.trim().replace(/^nostr:/, '');
   if (target) {
     if (!/^(naddr|nevent)1[02-9ac-hj-np-z]+$/.test(target)) throw Error('The napplet pointer must be an naddr or nevent');

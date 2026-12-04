@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { intent } from '@napplet/sdk';
-  import { intentServer, PRINT_OPEN } from '../intent.js';
+  import { intentServer, PAJA_URL, pajaIntentLink, PRINT_OPEN, printOpenUri } from '../intent.js';
+  import ShareDialog from './ShareDialog.svelte';
   import { ACCEPT, client, FsPickerUnavailable, loadRecent, pickDocument, readDocumentFile, saveRecent, type LoginStep, type PickedFile } from '../api.js';
   import ProgressDialog from './ProgressDialog.svelte';
   import Preview from './Preview.svelte';
@@ -32,6 +33,27 @@
   let me = $state.raw<Account>();
   // The sign-in dialog: open while connecting, and kept open to show a failure.
   let signIn = $state.raw<{ step: number; error?: string }>();
+  // The Share dialog on the Printers tab: open while set.
+  let sharing = $state(false);
+  // The published napplet's naddr or nevent, baked in at build time so Paja
+  // links can name the app; without it Paja uses the recipient's handler.
+  const NAPPLET_POINTER = import.meta.env.VITE_NAPPLET_POINTER?.trim() || undefined;
+  const shareFields = $derived(
+    me
+      ? [
+          { id: 'share-intent', label: 'NAP-INTENT URI', value: printOpenUri(address) },
+          { id: 'share-paja', label: 'Kehto Paja link', value: pajaLink(address) },
+        ]
+      : [],
+  );
+  function pajaLink(server: string) {
+    try {
+      return pajaIntentLink(server, NAPPLET_POINTER, PAJA_URL);
+    } catch {
+      // A malformed build-time pointer: fall back to the recipient's handler.
+      return pajaIntentLink(server, undefined, PAJA_URL);
+    }
+  }
   let busy = $state(false),
     message = $state('');
   let progress = $state<number>();
@@ -590,6 +612,10 @@
                   </div>
                 </div>
               {:else if tab === 'printers'}
+                <div class="row">
+                  <span class="grow dim">Invite people with a link that opens this server.</span>
+                  <button onclick={() => (sharing = true)}>Share…</button>
+                </div>
                 <ul class="list" role="listbox" aria-label="Printers">
                   {#each stats as row (row.name)}
                     <li
@@ -777,6 +803,9 @@
       {/if}
     </fieldset>
   </div>
+  {#if sharing && me}
+    <ShareDialog fields={shareFields} onclose={() => (sharing = false)} />
+  {/if}
   {#if signIn}
     <ProgressDialog
       title={signIn.error ? "Couldn't sign in" : "Signing in"}
