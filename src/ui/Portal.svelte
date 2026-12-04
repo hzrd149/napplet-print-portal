@@ -27,8 +27,18 @@
   let address = $state(import.meta.env.VITE_PRINT_SERVER ?? '');
   // Server data is replaced wholesale, never mutated in place: keep it raw (no
   // deep proxies), which is cheaper and safe to hand to the shell.
-  let recent = $state.raw<RecentServer[]>([]),
-    selectedRecent = $state('');
+  let recent = $state.raw<RecentServer[]>([]);
+  // Explain a malformed address only once the user has finished typing it.
+  let addressTouched = $state(false);
+  const addressError = $derived.by(() => {
+    if (!address.trim()) return '';
+    try {
+      parseServerAddress(cleanAddress(address));
+      return '';
+    } catch {
+      return "That isn't a print server address. It starts with nprofile1, or is a 64-character hex key.";
+    }
+  });
   let api: ReturnType<typeof client>;
   let me = $state.raw<Account>();
   // The sign-in dialog: open while connecting, and kept open to show a failure.
@@ -146,13 +156,7 @@
     new Date(time).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
 
   onMount(() => {
-    loadRecent(user).then((list) => {
-      recent = list;
-      if (!address && list[0]) {
-        address = list[0].address;
-        selectedRecent = list[0].pubkey;
-      }
-    });
+    loadRecent(user).then((list) => (recent = list));
     if (!runtimeHasDomain('intent')) return;
     // The runtime replays a delivery retained before this subscription.
     const sub = intent.onDelivery((delivery) => {
@@ -174,7 +178,6 @@
     await act(async () => {
       if (me) await disconnect();
       address = server;
-      selectedRecent = recent.some((row) => row.pubkey === pubkey) ? pubkey : '';
       await connect();
     });
   }
@@ -235,8 +238,21 @@
       queues = page.queues;
     }
   }
-  async function connect() {
-    const serverAddress = address;
+  /** Accept a pasted `nostr:` URI as well as a bare address. */
+  function cleanAddress(value: string) {
+    return value.trim().replace(/^nostr:/i, '');
+  }
+  /** "today", "yesterday", "3 days ago": recent servers are told apart by when they were used. */
+  function ago(time: number) {
+    const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(time).setHours(0, 0, 0, 0)) / 86_400_000);
+    if (days > 30) return when(time);
+    return new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' }).format(-days, 'day');
+  }
+  function submitAddress() {
+    addressTouched = true;
+    if (address.trim() && !addressError) act(() => connect());
+  }
+  async function connect(serverAddress = cleanAddress(address)) {
     signIn = { step: 0 };
     try {
       api = client(serverAddress, user);
@@ -445,61 +461,66 @@
   <div class="window-body">
     <fieldset class="busy-gate" disabled={busy}>
       {#if !me}
-        <fieldset class="group">
-          <legend>Print server</legend>
-          <div class="stack">
-            <label for="server">Server address (nprofile or pubkey):</label>
-            <input
-              id="server"
-              type="text"
-              placeholder="nprofile1…"
-              bind:value={address}
-              onkeydown={(e) => e.key === 'Enter' && address && act(connect)}
-            />
-          </div>
-          <div class="row">
-            <button disabled={!address} onclick={() => act(connect)}>Connect</button>
-          </div>
-        </fieldset>
-        {#if recent.length}
+        <div class="connect">
+          {#if recent.length}
+            <fieldset class="group">
+              <legend>Your print servers</legend>
+              <ul class="list servers" aria-label="Recent print servers">
+                {#each recent as row (row.pubkey)}
+                  <li>
+                    <button class="server" title={`Connect to ${row.address}`} onclick={() => act(() => connect(row.address))}>
+                      <span class="ellipsis">Server {short(row.pubkey)}</span>
+                      <span class="meta ellipsis">
+                        {row.printer ? `Last printed on ${row.printer}` : 'No prints yet'} · {ago(row.used)}
+                      </span>
+                    </button>
+                    <button
+                      class="forget"
+                      title="Forget this server"
+                      aria-label={`Forget server ${short(row.pubkey)}`}
+                      onclick={() => keepRecent(forget(recent, row.pubkey))}>✕</button
+                    >
+                  </li>
+                {/each}
+              </ul>
+            </fieldset>
+          {/if}
           <fieldset class="group">
-            <legend>Recent servers</legend>
-            <ul class="list" role="listbox" aria-label="Recent servers">
-              {#each recent as row (row.pubkey)}
-                <li
-                  role="option"
-                  tabindex="0"
-                  title={row.address}
-                  aria-selected={row.pubkey === selectedRecent}
-                  onclick={() => {
-                    selectedRecent = row.pubkey;
-                    address = row.address;
-                  }}
-                  ondblclick={() => act(connect)}
-                  onkeydown={(e) =>
-                    onEnter(e, () => {
-                      selectedRecent = row.pubkey;
-                      address = row.address;
-                      act(connect);
-                    })}
-                >
-                  <span class="ellipsis">{short(row.pubkey)}</span>
-                  <span class="ellipsis">{row.printer ?? ''}</span>
-                  <span class="meta ellipsis">{when(row.used)}</span>
-                </li>
-              {/each}
-            </ul>
-            <div class="row">
-              <button
-                disabled={!recent.some((row) => row.pubkey === selectedRecent)}
-                onclick={() => {
-                  keepRecent(forget(recent, selectedRecent));
-                  selectedRecent = '';
-                }}>Forget</button
-              >
+            <legend>{recent.length ? 'Connect to another server' : 'Connect to a print server'}</legend>
+            {#if !recent.length}
+              <p>Paste the print server address that the printer's owner shared with you.</p>
+            {/if}
+            <div class="stack">
+              <label for="server">Server address</label>
+              <div class="row nowrap">
+                <input
+                  id="server"
+                  class="grow"
+                  type="text"
+                  placeholder="nprofile1…"
+                  spellcheck="false"
+                  autocomplete="off"
+                  aria-invalid={addressTouched && !!addressError}
+                  aria-describedby="server-help"
+                  bind:value={address}
+                  onblur={() => (addressTouched = true)}
+                  onkeydown={(e) => e.key === 'Enter' && submitAddress()}
+                />
+                <button disabled={!address.trim() || !!addressError} onclick={submitAddress}>Connect</button>
+              </div>
             </div>
+            {#if addressTouched && addressError}
+              <p id="server-help" class="warn" role="alert">{addressError}</p>
+            {:else}
+              <p id="server-help" class="dim">
+                Don't have one? Ask the printer's owner to send it from Printers → Share….
+              </p>
+            {/if}
+            <p class="dim ellipsis" title={npub(user)}>
+              Signing in as {label(user)}. Only accounts the owner has added can print.
+            </p>
           </fieldset>
-        {/if}
+        </div>
       {:else}
         <div class="layout">
           <div class="stack">

@@ -449,6 +449,70 @@ ul.naps li.missing b {
   color: var(--xp-text-dim);
 }
 
+/* Signed out: recent servers first, one click each, then the address field. */
+.connect {
+  display: grid;
+  gap: var(--space-2);
+  align-items: start;
+}
+
+.row.nowrap {
+  flex-wrap: nowrap;
+}
+
+.list.servers {
+  min-height: 0;
+}
+
+.list.servers li {
+  display: flex;
+  align-items: stretch;
+  padding: 0;
+  cursor: default;
+}
+
+/* Row buttons read as list rows, not raised XP buttons. */
+.list.servers button {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+}
+
+.list.servers button:focus-visible {
+  outline: 2px solid var(--dialog-blue);
+  outline-offset: -2px;
+}
+
+.list.servers .server {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+}
+
+.list.servers .meta {
+  grid-column: auto;
+  grid-row: auto;
+  font-size: var(--font-size-small);
+}
+
+.list.servers .forget {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--control-h);
+  color: var(--xp-text-dim);
+}
+
+.list.servers .forget:hover {
+  color: #a33;
+}
+
+input[aria-invalid='true'] {
+  border-color: #a33;
+}
+
 .tag {
   display: inline-block;
   margin-left: var(--space-2);
@@ -580,6 +644,13 @@ dialog.share-dialog {
 @container (min-width: 760px) {
   .list {
     max-height: calc(100vh - 190px);
+  }
+}
+
+/* Wide frames put recent servers and the address field side by side. */
+@container (min-width: 640px) {
+  .connect {
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
   }
 }
 
