@@ -7,9 +7,8 @@ import { ApplesauceRelayPool } from '@contextvm/sdk/relay';
 import { EncryptionMode } from '@contextvm/sdk/core';
 import { parsePubkey } from '../../src/address.ts';
 import { DATA_DIR, resolveRelays, loadServerKey, serverAddress } from './keys.ts';
-import { Portal } from './portal.ts';
+import { Portal, who } from './portal.ts';
 import { cups, listQueues } from './cups.ts';
-import { log, who } from './log.ts';
 import { makeServer } from './cvm.ts';
 
 export async function serve(printers: string, owner?: string, options: { cvmKey?: string; keyFile?: string; relays?: string } = {}) {
@@ -31,10 +30,12 @@ export async function serve(printers: string, owner?: string, options: { cvmKey?
     portal.bootstrap(pubkey);
   }
   const ownerKey = db.query<{ pubkey: string }, []>('SELECT pubkey FROM server_owner').get()!.pubkey;
-  log.info('start', { queues: queues.join(','), data: DATA_DIR, owner: who(ownerKey), relays: relays.join(',') });
+  console.log(`Starting: printers ${queues.join(', ')}; owner ${who(ownerKey)}; data ${DATA_DIR}; relays ${relays.join(', ')}`);
   const known = await listQueues();
-  if (!known) log.error('cups.unreachable', { socket: process.env.CUPS_SOCKET ?? '/run/cups/cups.sock' });
-  else for (const q of queues) if (!known.includes(q)) log.warn('cups.missing-queue', { printer: q, cups: known.join(',') || 'none' });
+  if (!known) console.log(`CUPS is not reachable at ${process.env.CUPS_SOCKET ?? '/run/cups/cups.sock'}; jobs will fail until it is`);
+  else
+    for (const q of queues)
+      if (!known.includes(q)) console.log(`CUPS has no queue named ${q} (it has: ${known.join(', ') || 'none'})`);
   const { secret, pubkey } = loadServerKey(options);
   const server = makeServer(portal, pubkey);
   const pool = new ApplesauceRelayPool(relays);
@@ -58,16 +59,15 @@ export async function serve(printers: string, owner?: string, options: { cvmKey?
     const ready = server.connect(transport).then(() => true);
     if (await Promise.race([ready, stop.promise])) {
       console.log('Print server:', serverAddress(pubkey, relays));
-      log.info('ready');
       cleanup = setInterval(() => portal.expire(), 60_000);
       await stop.promise;
     }
   } finally {
     clearInterval(cleanup);
-    log.info('stopping');
+    console.log('Stopping…');
     // Allow time for a CUPS lookup and cancel (up to 10s per request).
     const deadline = setTimeout(() => {
-      log.error('shutdown.timeout', { after: '30s' });
+      console.error('Print server shutdown timed out');
       process.exit(1);
     }, 30_000);
     try {
@@ -79,7 +79,7 @@ export async function serve(printers: string, owner?: string, options: { cvmKey?
     } finally {
       clearTimeout(deadline);
       db.close();
-      log.info('stopped');
+      console.log('Stopped');
       process.off('SIGINT', onSignal);
       process.off('SIGTERM', onSignal);
     }

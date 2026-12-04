@@ -3,7 +3,11 @@ import { createHash } from 'node:crypto';
 import { CHUNK_BYTES, MAX_BYTES, TERMINAL_JOB_STATUSES, type Account, type Job } from '../../src/protocol.ts';
 import { FORMATS, PDF, sniffFormat } from '../../src/formats.ts';
 import { checkOptions, type PrintCapabilities, type PrintOptions } from '../../src/print-options.ts';
-import { log, who } from './log.ts';
+import { npub, shortKey } from '../../src/names.ts';
+
+/** A short npub for console lines, matching what the napplet shows for the account. */
+export const who = (pubkey: string) => shortKey(npub(pubkey));
+export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** A definitive negative Print-Job response from CUPS. */
 export class PrintRejected extends Error {}
@@ -66,7 +70,7 @@ export class Portal {
     this.capabilityCache.set(printer, { value, expires: now + 60_000 });
     value.catch((error) => {
       this.capabilityCache.delete(printer);
-      log.warn('cups.unavailable', { printer, op: 'capabilities', error });
+      console.log(`CUPS: could not read the settings of ${printer}: ${errorText(error)}`);
     });
     return value;
   }
@@ -90,7 +94,8 @@ export class Portal {
   /** Record an admin action; `summary` replaces a long `detail` in the terminal log. */
   audit(actor: string, action: string, target: string, detail: string, summary: unknown = detail || undefined) {
     this.db.run('INSERT INTO audit VALUES(?,?,?,?,?)', [actor, action, target, detail, Date.now()]);
-    log.info(`admin.${action}`, { actor: who(actor), target: action === 'cancel' ? target : who(target), detail: summary });
+    const about = typeof summary === 'string' ? summary : JSON.stringify(summary);
+    console.log(`Admin ${who(actor)}: ${action} ${action === 'cancel' ? target : who(target)}${about ? ` ${about}` : ''}`);
   }
   edit(
     actor: string,
@@ -155,7 +160,7 @@ export class Portal {
       jobs: byQueue.get(name)!,
       // An unavailable scheduler or expired CUPS history leaves the last known status intact.
       finished: await this.cups.finished(name).catch((error) => {
-        log.warn('cups.unavailable', { printer: name, op: 'finished jobs', error });
+        console.log(`CUPS: could not check finished jobs on ${name}: ${errorText(error)}`);
         return null;
       }),
     })));
@@ -197,7 +202,7 @@ export class Portal {
   }
   expire() {
     const { changes } = this.db.run('DELETE FROM uploads WHERE expires<=?', [Date.now()]);
-    if (changes) log.debug('uploads.expired', { n: changes });
+    if (changes) console.log(`Expired ${changes} unfinished upload${changes === 1 ? '' : 's'}`);
   }
   remove(actor: string, key: string) {
     this.db.transaction(() => {
@@ -221,7 +226,7 @@ export class Portal {
         .get(owner)!;
       if (row.n >= 3 || size < 1 || size > MAX_BYTES) throw Error('Upload limit reached');
       this.db.run('INSERT INTO uploads VALUES(?,?,?,?,?)', [id, owner, size, digest, Date.now() + 900_000]);
-      log.debug('upload.begin', { upload: id, user: who(owner), bytes: size });
+      console.log(`Upload ${id} started by ${who(owner)} (${size} bytes)`);
     }
     return {
       positions: this.db
@@ -266,7 +271,7 @@ export class Portal {
       supported = await this.cups.formats(printer);
     } catch (error) {
       // Without an answer offer only PDF, which every queue has always taken.
-      log.warn('cups.unavailable', { printer, op: 'formats', error, fallback: 'PDF only' });
+      console.log(`CUPS: could not read the file types of ${printer}, offering PDF only: ${errorText(error)}`);
     }
     return FORMATS.map((f) => f.mime).filter((mime) => mime === PDF || supported.includes(mime));
   }
@@ -317,20 +322,20 @@ export class Portal {
       .immediate();
     if (!created) return this.job(id)!;
     // Commit before crossing the physical side-effect boundary. Never resubmit an uncertain handoff.
-    const about = { job: id, user: who(owner), printer, format, bytes: document.length,
-      options: Object.keys(options).length ? options : undefined };
+    const settings = Object.keys(options).length ? `, ${JSON.stringify(options)}` : '';
+    const about = `Job ${id} from ${who(owner)} on ${printer} (${format}, ${document.length} bytes${settings})`;
     try {
       const cupsId = await this.cups.submit(printer, id, document, format, options);
       this.db.run("UPDATE jobs SET status=CASE WHEN status='unknown' THEN 'accepted' ELSE status END,cups_id=? WHERE id=?", [cupsId, id]);
-      log.info('job.accepted', { ...about, cups: cupsId });
+      console.log(`${about}: accepted as CUPS job ${cupsId}`);
     } catch (error) {
       if (error instanceof PrintRejected) {
         this.db.run("UPDATE jobs SET status='rejected',reason=? WHERE id=? AND status='unknown'", [error.message, id]);
-        log.warn('job.rejected', { ...about, error });
+        console.log(`${about}: rejected: ${error.message}`);
       } else {
         // Other errors may mean a lost receipt; leave the recorded handoff uncertain.
-        log.error('job.uncertain', { ...about, error, note: 'status left unknown; not resubmitted' });
-        const message = error instanceof Error ? error.message : String(error);
+        const message = errorText(error);
+        console.log(`${about}: handoff not confirmed (${message}); status left unknown, not sent again`);
         this.db.run("UPDATE jobs SET reason=? WHERE id=? AND status='unknown'", [
           `The printer did not confirm this job (${message}). It was not sent again; check the printer before retrying.`,
           id,
@@ -341,9 +346,7 @@ export class Portal {
   }
   private logStatus(job: StoredJob, { status, reason }: JobState) {
     if (status === job.status && (reason ?? null) === job.reason) return;
-    const fields = { job: job.id, printer: job.printer, from: job.status, to: status, reason: reason ?? undefined };
-    if (status === 'failed' || status === 'stopped') log.warn('job.status', fields);
-    else log.info('job.status', fields);
+    console.log(`Job ${job.id} on ${job.printer}: ${job.status} → ${status}${reason ? ` (${reason})` : ''}`);
   }
   async inspect(actor: string, id: string, all: boolean, cancel: boolean) {
     const user = this.user(actor);
@@ -351,7 +354,7 @@ export class Portal {
     if (!job || (all ? !user.admin : job.owner !== actor)) throw Error('Job unavailable');
     if (!TERMINAL_JOB_STATUSES.includes(job.status)) {
       const state = await this.cups.inspect(id, job.printer, job.cups_id, cancel).catch((error) => {
-        log.warn('cups.unavailable', { printer: job.printer, op: cancel ? 'cancel' : 'job status', job: id, error });
+        console.log(`CUPS: could not ${cancel ? 'cancel' : 'check'} job ${id} on ${job.printer}: ${errorText(error)}`);
         throw error;
       });
       // A job CUPS cannot find keeps the reason it already has (for example a lost receipt).
