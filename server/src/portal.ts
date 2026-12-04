@@ -1,0 +1,185 @@
+import { Database } from 'bun:sqlite';
+import { createHash } from 'node:crypto';
+import { CHUNK_BYTES, MAX_BYTES, type Account, type Job } from '../../src/protocol.ts';
+
+export interface Queue {
+  submit(printer: string, title: string, pdf: Buffer): number;
+  inspect(title: string, printer: string, cupsId: number | null, cancel: boolean): string;
+}
+
+interface StoredJob extends Job {
+  cups_id: number | null;
+}
+interface Upload {
+  owner: string;
+  size: number;
+  digest: string;
+}
+export class Portal {
+  constructor(
+    readonly db: Database,
+    readonly queues: string[],
+    readonly cups: Queue,
+  ) {
+    db.exec(`PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;
+      CREATE TABLE IF NOT EXISTS users(pubkey TEXT PRIMARY KEY, admin INTEGER NOT NULL DEFAULT 0,
+        enabled INTEGER NOT NULL DEFAULT 1, printers TEXT NOT NULL DEFAULT '', daily_jobs INTEGER NOT NULL DEFAULT 10);
+      CREATE TABLE IF NOT EXISTS uploads(id TEXT PRIMARY KEY,owner TEXT,size INTEGER,digest TEXT,expires INTEGER);
+      CREATE TABLE IF NOT EXISTS chunks(upload TEXT REFERENCES uploads(id) ON DELETE CASCADE, pos INTEGER, data BLOB, PRIMARY KEY(upload,pos));
+      CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,owner TEXT,printer TEXT,status TEXT,created INTEGER,cups_id INTEGER);
+      CREATE TABLE IF NOT EXISTS audit(actor TEXT,action TEXT,target TEXT,detail TEXT,created INTEGER);`);
+  }
+  bootstrap(pubkey: string) {
+    this.db
+      .transaction(() => {
+        if (!this.db.query('SELECT 1 FROM users LIMIT 1').get())
+          this.db.run('INSERT INTO users(pubkey,admin) VALUES (?,1)', [pubkey]);
+      })
+      .immediate();
+  }
+  user(key: string) {
+    const user = this.db.query<Account, [string]>('SELECT * FROM users WHERE pubkey=?').get(key);
+    if (!user?.enabled) throw Error('Account not enabled on this server');
+    return user;
+  }
+  audit(actor: string, action: string, target: string, detail: string) {
+    this.db.run('INSERT INTO audit VALUES(?,?,?,?,?)', [actor, action, target, detail, Date.now()]);
+  }
+  edit(
+    actor: string,
+    key: string,
+    change: {
+      create?: boolean;
+      admin?: boolean;
+      enabled?: boolean;
+      printers?: string[];
+      daily_jobs?: number;
+    },
+  ) {
+    this.db
+      .transaction(() => {
+        if (!this.user(actor).admin) throw Error('Administrator required');
+        if (change.create) this.db.run('INSERT INTO users(pubkey) VALUES(?)', [key]);
+        const before = this.db.query<Account, [string]>('SELECT * FROM users WHERE pubkey=?').get(key);
+        if (!before) throw Error('Unknown account');
+        if (change.printers?.some((p) => !this.queues.includes(p))) throw Error('Unknown queue');
+        this.db.run('UPDATE users SET admin=?,enabled=?,printers=?,daily_jobs=? WHERE pubkey=?', [
+          Number(change.admin ?? before.admin),
+          Number(change.enabled ?? before.enabled),
+          change.printers?.join(',') ?? before.printers,
+          change.daily_jobs ?? before.daily_jobs,
+          key,
+        ]);
+        if (!this.db.query('SELECT 1 FROM users WHERE enabled=1 AND admin=1').get())
+          throw Error('Last enabled admin');
+        this.audit(actor, 'account', key, JSON.stringify({ before, change }));
+      })
+      .immediate();
+  }
+  expire() {
+    this.db.run('DELETE FROM uploads WHERE expires<=?', [Date.now()]);
+  }
+  begin(owner: string, id: string, size: number, digest: string) {
+    if (!this.user(owner).printers) throw Error('No printer grant');
+    this.expire();
+    const current = this.db.query<Upload, [string]>('SELECT * FROM uploads WHERE id=?').get(id);
+    if (current) {
+      if (current.owner !== owner || current.size !== size || current.digest !== digest)
+        throw Error('Upload conflict');
+    } else {
+      const row = this.db
+        .query<{ n: number }, [string]>('SELECT COUNT(*) n FROM uploads WHERE owner=?')
+        .get(owner)!;
+      if (row.n >= 3 || size < 1 || size > MAX_BYTES) throw Error('Upload limit reached');
+      this.db.run('INSERT INTO uploads VALUES(?,?,?,?,?)', [id, owner, size, digest, Date.now() + 900_000]);
+    }
+    return {
+      positions: this.db
+        .query<{ pos: number }, [string]>('SELECT pos FROM chunks WHERE upload=?')
+        .all(id)
+        .map((r) => r.pos),
+    };
+  }
+  private upload(owner: string, id: string) {
+    const row = this.db
+      .query<Upload, [string, string, number]>('SELECT * FROM uploads WHERE id=? AND owner=? AND expires>?')
+      .get(id, owner, Date.now());
+    if (!row) throw Error('Upload unavailable');
+    return row;
+  }
+  put(owner: string, id: string, pos: number, data: string) {
+    if (!this.user(owner).printers) throw Error('No printer grant');
+    const upload = this.upload(owner, id);
+    const bytes = Buffer.from(data, 'base64');
+    if (
+      !Number.isSafeInteger(pos) ||
+      pos < 0 ||
+      pos % CHUNK_BYTES ||
+      pos >= upload.size ||
+      bytes.length !== Math.min(CHUNK_BYTES, upload.size - pos) ||
+      bytes.toString('base64') !== data
+    )
+      throw Error('Invalid chunk');
+    const previous = this.db
+      .query<{ data: Uint8Array }, [string, number]>('SELECT data FROM chunks WHERE upload=? AND pos=?')
+      .get(id, pos);
+    if (previous && !bytes.equals(previous.data)) throw Error('Conflicting chunk');
+    this.db.run('INSERT OR IGNORE INTO chunks VALUES(?,?,?)', [id, pos, bytes]);
+  }
+  job(id: string) {
+    return this.db.query<StoredJob, [string]>('SELECT * FROM jobs WHERE id=?').get(id);
+  }
+  submit(owner: string, id: string, printer: string) {
+    const user = this.user(owner);
+    const prior = this.job(id);
+    if (prior) {
+      if (prior.owner !== owner || prior.printer !== printer) throw Error('Job conflict');
+      return prior;
+    }
+    if (!this.queues.includes(printer) || !user.printers.split(',').includes(printer))
+      throw Error('Printer access denied');
+    const upload = this.upload(owner, id);
+    const chunks = this.db
+      .query<{ data: Uint8Array }, [string]>('SELECT data FROM chunks WHERE upload=? ORDER BY pos')
+      .all(id);
+    const pdf = Buffer.concat(chunks.map((c) => c.data));
+    if (
+      pdf.length !== upload.size ||
+      createHash('sha256').update(pdf).digest('hex') !== upload.digest ||
+      pdf.subarray(0, 5).toString() !== '%PDF-'
+    )
+      throw Error('Incomplete upload or invalid PDF');
+    this.db
+      .transaction(() => {
+        const midnight = new Date();
+        midnight.setUTCHours(0, 0, 0, 0);
+        const used = this.db
+          .query<{ n: number }, [string, number]>('SELECT COUNT(*) n FROM jobs WHERE owner=? AND created>=?')
+          .get(owner, midnight.getTime())!;
+        if (used.n >= user.daily_jobs) throw Error('Daily job quota reached');
+        this.db.run('INSERT INTO jobs VALUES(?,?,?,?,?,NULL)', [id, owner, printer, 'unknown', Date.now()]);
+        this.db.run('DELETE FROM uploads WHERE id=?', [id]);
+      })
+      .immediate();
+    // Commit before crossing the physical side-effect boundary. Never resubmit an uncertain handoff.
+    try {
+      const cupsId = this.cups.submit(printer, id, pdf);
+      this.db.run("UPDATE jobs SET status='accepted',cups_id=? WHERE id=?", [cupsId, id]);
+    } catch {
+      /* A lost CUPS receipt does not mean nothing printed. */
+    }
+    return this.job(id)!;
+  }
+  inspect(actor: string, id: string, all: boolean, cancel: boolean) {
+    const user = this.user(actor);
+    const job = this.job(id);
+    if (!job || (all ? !user.admin : job.owner !== actor)) throw Error('Job unavailable');
+    if (!['completed', 'cancelled', 'failed'].includes(job.status)) {
+      const status = this.cups.inspect(id, job.printer, job.cups_id, cancel);
+      this.db.run('UPDATE jobs SET status=? WHERE id=?', [status, id]);
+    }
+    const result = this.job(id)!;
+    if (cancel && all) this.audit(actor, 'cancel', id, result.status);
+    return result;
+  }
+}

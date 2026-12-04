@@ -1,0 +1,62 @@
+import { cvm, fs, identity, outbox } from '@napplet/sdk';
+import { parseServerAddress } from './address.js';
+import { CHUNK_BYTES, MAX_BYTES, PROOF_KIND, type Account } from './protocol.js';
+
+export function client(address: string, user: string) {
+  const server = parseServerAddress(address);
+  let initialized = false;
+  async function call<T>(name: string, args: Record<string, unknown> = {}) {
+    if ((await identity.getPublicKey()) !== user) throw Error('Shell identity changed; reconnect');
+    const result = await cvm.callTool(server, name, args, {
+      initialize: !initialized,
+      payment: 'deny',
+      timeoutMs: 20000,
+    });
+    initialized = true;
+    const text = result.content?.find((c) => c.type === 'text')?.text;
+    if (result.isError) throw Error(text ?? 'Print server rejected the request');
+    return (result.structuredContent ?? JSON.parse(text ?? 'null')) as T;
+  }
+  async function login() {
+    const c = await call<{ session: string; challenge: string; server: string }>('auth_challenge');
+    if (c.server !== server.pubkey) throw Error('Unexpected server identity');
+    const signed = await outbox.publish(
+      {
+        kind: PROOF_KIND,
+        created_at: Math.floor(Date.now() / 1000),
+        content: '',
+        tags: [
+          ['p', server.pubkey],
+          ['session', c.session],
+          ['challenge', c.challenge],
+          ['alt', 'Print Portal login'],
+        ],
+      },
+      { toOutbox: false, relays: server.relays },
+    );
+    if (signed.event?.pubkey !== user) throw Error('Login needs a proof signed by the current account');
+    return call<Account>('login', { proof: signed.event });
+  }
+  return { call, login };
+}
+
+export async function pickPdf() {
+  const { entries } = await fs.pickFile({ permissions: ['read'], accept: [{ mime: 'application/pdf' }] });
+  const entry = entries[0];
+  if (!entry) throw Error('No PDF selected');
+  const { size } = await fs.stat(entry.path);
+  if (!size || size > MAX_BYTES) throw Error('Choose a PDF up to 2 MiB');
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  while (offset < size) {
+    const read = await fs.read(entry.path, { offset, length: Math.min(CHUNK_BYTES, size - offset) });
+    const part = Uint8Array.from(atob(read.data), (c) => c.charCodeAt(0));
+    if (!part.length || part.length !== read.bytesRead || read.offset !== offset)
+      throw Error('Incomplete file read');
+    bytes.set(part, offset);
+    offset += part.length;
+  }
+  const hash = await crypto.subtle.digest('SHA-256', bytes);
+  const digest = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
+  return { id: crypto.randomUUID(), name: entry.name, bytes, digest };
+}

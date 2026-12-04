@@ -1,0 +1,12 @@
+node_modules
+dist
+.env
+.env.*
+!.env.example
+.DS_Store
+*.local
+coverage
+.turbo
+
+server/.data/
+__pycache__/

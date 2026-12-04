@@ -1,0 +1,174 @@
+import { McpServer } from '@contextvm/mcp-sdk/server/mcp.js';
+import { verifyEvent } from 'nostr-tools/pure';
+import { z } from 'zod';
+import { randomBytes } from 'node:crypto';
+import { CHUNK_BYTES, MAX_BYTES, PROOF_KIND } from '../../src/protocol.ts';
+import type { Portal } from './portal.ts';
+
+const key = z.string().regex(/^[0-9a-f]{64}$/);
+const id = z.string().uuid();
+const proof = z.object({
+  pubkey: key,
+  id: key,
+  kind: z.literal(PROOF_KIND),
+  created_at: z.number().int(),
+  tags: z.array(z.array(z.string().max(128)).max(2)).max(6),
+  content: z.literal(''),
+  sig: z.string().regex(/^[0-9a-f]{128}$/),
+});
+
+export function makeServer(portal: Portal, serverKey: string) {
+  const server = new McpServer({ name: 'napplet-print-portal', version: '0.1.0' });
+  const sessions = new Map<string, { user: string; expires: number }>();
+  const challenges = new Map<string, { nonce: string; expires: number }>();
+  function tool<S extends z.ZodRawShape>(
+    name: string,
+    shape: S,
+    access: 'public' | 'user' | 'admin',
+    run: (args: z.infer<z.ZodObject<S>>, actor: string) => object,
+  ) {
+    server.registerTool(name, { inputSchema: shape }, ((
+      args: z.infer<z.ZodObject<S>>,
+      extra: { _meta?: Record<string, unknown> },
+    ) => {
+      try {
+        const session = key.parse(extra._meta?.clientPubkey);
+        let actor = session;
+        if (access !== 'public') {
+          const binding = sessions.get(session);
+          if (!binding || binding.expires <= Date.now()) throw Error('Sign in again');
+          actor = binding.user;
+          if (!portal.user(actor).admin && access === 'admin') throw Error('Administrator required');
+        }
+        const data = run(args, actor);
+        return { content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data };
+      } catch (error) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: error instanceof Error ? error.message : 'Request failed' }],
+        };
+      }
+    }) as never);
+  }
+  tool('auth_challenge', {}, 'public', (_, session) => {
+    const now = Date.now();
+    for (const [k, v] of challenges) if (v.expires <= now) challenges.delete(k);
+    for (const [k, v] of sessions) if (v.expires <= now) sessions.delete(k);
+    if (challenges.size >= 2048) throw Error('Too many pending logins');
+    const nonce = randomBytes(32).toString('hex');
+    challenges.set(session, { nonce, expires: now + 300_000 });
+    return { session, challenge: nonce, server: serverKey };
+  });
+  tool('login', { proof }, 'public', ({ proof: event }, session) => {
+    const pending = challenges.get(session);
+    const tag = (name: string) => event.tags.find((t) => t[0] === name)?.[1];
+    if (
+      !pending ||
+      pending.expires <= Date.now() ||
+      tag('challenge') !== pending.nonce ||
+      tag('p') !== serverKey ||
+      tag('session') !== session ||
+      tag('alt') !== 'Print Portal login' ||
+      Math.abs(Date.now() / 1000 - event.created_at) > 300 ||
+      !verifyEvent(event)
+    )
+      throw Error('Invalid login proof');
+    challenges.delete(session);
+    const user = portal.user(event.pubkey);
+    sessions.set(session, { user: user.pubkey, expires: Date.now() + 3600_000 });
+    return user;
+  });
+  tool('logout', {}, 'public', (_, session) => {
+    sessions.delete(session);
+    return {};
+  });
+  tool('printers_list', {}, 'user', (_, actor) => ({
+    printers: portal.queues.filter((q) => portal.user(actor).printers.split(',').includes(q)),
+  }));
+  tool('uploads_begin', { id, size: z.number().int().min(1).max(MAX_BYTES), digest: key }, 'user', (a, u) =>
+    portal.begin(u, a.id, a.size, a.digest),
+  );
+  tool(
+    'uploads_put',
+    { id, pos: z.number().int().nonnegative(), data: z.string().max((4 * CHUNK_BYTES) / 3) },
+    'user',
+    (a, u) => {
+      portal.put(u, a.id, a.pos, a.data);
+      return {};
+    },
+  );
+  tool('jobs_submit', { id, printer: z.string().max(128) }, 'user', (a, u) =>
+    portal.submit(u, a.id, a.printer),
+  );
+  const paging = { offset: z.number().int().nonnegative().default(0) };
+  for (const admin of [false, true]) {
+    const prefix = admin ? 'admin_' : '';
+    const access = admin ? 'admin' : 'user';
+    if (admin) {
+      tool(
+        'admin_jobs_list',
+        { ...paging, owner: key.optional(), printer: z.string().optional(), status: z.string().optional() },
+        access,
+        ({ offset, owner, printer, status }) => ({
+          jobs: portal.db
+            .query(
+              `SELECT * FROM jobs WHERE
+          (? IS NULL OR owner=?) AND (? IS NULL OR printer=?) AND (? IS NULL OR status=?)
+          ORDER BY created DESC,id LIMIT 50 OFFSET ?`,
+            )
+            .all(
+              owner ?? null,
+              owner ?? null,
+              printer ?? null,
+              printer ?? null,
+              status ?? null,
+              status ?? null,
+              offset,
+            ),
+        }),
+      );
+    } else {
+      tool('jobs_list', paging, access, ({ offset }, u) => ({
+        jobs: portal.db
+          .query('SELECT * FROM jobs WHERE owner=? ORDER BY created DESC,id LIMIT 50 OFFSET ?')
+          .all(u, offset),
+      }));
+    }
+    for (const cancel of [false, true])
+      tool(prefix + 'jobs_' + (cancel ? 'cancel' : 'get'), { id }, access, (a, u) =>
+        portal.inspect(u, a.id, admin, cancel),
+      );
+  }
+  tool('admin_users_list', paging, 'admin', ({ offset }) => ({
+    queues: portal.queues,
+    users: portal.db.query('SELECT * FROM users ORDER BY pubkey LIMIT 50 OFFSET ?').all(offset),
+  }));
+  tool('admin_users_get', { pubkey: key }, 'admin', ({ pubkey }) => {
+    const account = portal.db.query('SELECT * FROM users WHERE pubkey=?').get(pubkey);
+    if (!account) throw Error('Unknown account');
+    const midnight = new Date();
+    midnight.setUTCHours(0, 0, 0, 0);
+    return {
+      account,
+      usage: portal.db
+        .query('SELECT COUNT(*) AS jobs_today FROM jobs WHERE owner=? AND created>=?')
+        .get(pubkey, midnight.getTime()),
+    };
+  });
+  const policy = {
+    pubkey: key,
+    printers: z.array(z.string().max(128)).max(128),
+    daily_jobs: z.number().int().min(0).max(10000),
+    enabled: z.boolean(),
+  };
+  for (const create of [false, true])
+    tool('admin_users_' + (create ? 'add' : 'update'), policy, 'admin', (a, u) => {
+      portal.edit(u, a.pubkey, { ...a, create });
+      return {};
+    });
+  tool('admin_users_set_role', { pubkey: key, admin: z.boolean() }, 'admin', (a, u) => {
+    portal.edit(u, a.pubkey, { admin: a.admin });
+    return {};
+  });
+  return server;
+}

@@ -1,0 +1,22 @@
+version: 1
+sourceDir: .
+relays: []
+blossomServers: []
+defaultTarget: named
+named:
+  - napplet-print-portal
+discover:
+  enabled: true
+  roots:
+    - .
+signing:
+  mode: interactive
+conformance:
+  command: napplet-conformance
+paja:
+  command: kehto
+metadata:
+  name: napplet-print-portal
+  title: Print Portal
+  description: Private PDF printing over ContextVM
+  archetypes: []

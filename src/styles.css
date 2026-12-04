@@ -1,0 +1,99 @@
+:root {
+  --background: #f7f8fa;
+  --text: #18232b;
+  --primary: #276787;
+  font:
+    14px/1.45 system-ui,
+    sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #182027;
+    --text: #e4eef4;
+    --primary: #9bd5ec;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  color: var(--text);
+  background: var(--background);
+}
+#app {
+  padding: 8px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+section,
+fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+nav,
+label,
+article {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+article {
+  padding-block: 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--text) 25%, transparent);
+}
+input,
+select,
+button {
+  max-width: 100%;
+  min-width: 0;
+  padding: 4px 8px;
+  min-height: 30px;
+  font: inherit;
+  color: inherit;
+  background: var(--background);
+  border: 1px solid color-mix(in srgb, var(--text) 50%, transparent);
+  border-radius: 4px;
+}
+button {
+  cursor: pointer;
+}
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--primary);
+}
+.columns {
+  display: grid;
+  align-items: start;
+  gap: 12px;
+}
+output {
+  display: block;
+  color: var(--primary);
+}
+h2 {
+  font-size: 1rem;
+  margin: 4px 0;
+}
+@media (min-width: 600px) {
+  .columns {
+    grid-template-columns: 1fr 2fr;
+  }
+}
+@media (min-width: 900px) {
+  .jobs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: 8px;
+  }
+}
