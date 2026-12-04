@@ -1,13 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { MediaQuery } from 'svelte/reactivity';
   import { client, loadRecent, pickPdf, saveRecent, type LoginStep } from '../api.js';
   import ProgressDialog from './ProgressDialog.svelte';
   import { parsePubkey, parseServerAddress } from '../address.js';
   import { forget, remember, type RecentServer } from '../recent.js';
   import { npub, shortKey as short } from '../names.js';
   import { label, nameOf } from '../profiles.svelte.js';
-  import { CHUNK_BYTES, type Account, type Job } from '../protocol.js';
+  import { CHUNK_BYTES, type Account, type Job, type PrinterAccess, type PrinterStats } from '../protocol.js';
   let { user }: { user: string } = $props();
   const PAGE = 50;
   const TERMINAL = ['completed', 'cancelled', 'failed'];
@@ -18,8 +17,6 @@
     { id: 'load', label: 'Load printers and jobs', detail: 'Loading your printers and jobs…' },
   ] as const;
   const stepIndex = (id: LoginStep | 'load') => LOGIN_STEPS.findIndex((s) => s.id === id);
-  // Wide frames keep the print pane beside the lists (matches the CSS split tier).
-  const wide = new MediaQuery('min-width: 772px');
   let address = $state(import.meta.env.VITE_PRINT_SERVER ?? '');
   // Server data is replaced wholesale, never mutated in place: keep it raw (no
   // deep proxies), which is cheaper and safe to hand to the shell.
@@ -32,7 +29,7 @@
   let busy = $state(false),
     message = $state('');
   let progress = $state<number>();
-  let tab = $state<'print' | 'jobs' | 'accounts'>('print');
+  let tab = $state<'print' | 'jobs' | 'printers' | 'accounts'>('print');
   let printers = $state.raw<string[]>([]),
     printer = $state('');
   let file = $state.raw<Awaited<ReturnType<typeof pickPdf>>>();
@@ -45,13 +42,19 @@
     queues = $state.raw<string[]>([]);
   let selectedJob = $state(''),
     selectedUser = $state('');
+  // Admin printers view: queue stats, a page of accounts with their grants, and
+  // an optional printer filter for the all-jobs list.
+  let stats = $state.raw<PrinterStats[]>([]),
+    access = $state.raw<PrinterAccess[]>([]),
+    accessOffset = $state(0),
+    selectedPrinter = $state(''),
+    jobPrinter = $state('');
   let editing = $state(false),
     target = $state(''),
     grants = $state<string[]>([]),
     limit = $state(10),
     enabled = $state(true);
 
-  const shown = $derived(wide.current && tab === 'print' ? 'jobs' : tab);
   const job = $derived(jobs.find((row) => row.id === selectedJob));
   const account = $derived(users.find((row) => row.pubkey === selectedUser));
   const targetKey = $derived.by(() => {
@@ -61,10 +64,12 @@
       return '';
     }
   });
+  const queue = $derived(stats.find((row) => row.name === selectedPrinter));
   const tabs = $derived(
     [
-      ...(wide.current ? [] : [['print', 'Print'] as const]),
+      ['print', 'Print'] as const,
       ['jobs', all ? 'All jobs' : 'My jobs'] as const,
+      ...(me?.admin ? [['printers', 'Printers'] as const] : []),
       ...(me?.owner ? [['accounts', 'Accounts'] as const] : []),
     ] satisfies (readonly [typeof tab, string])[],
   );
@@ -100,12 +105,22 @@
   }
   const jobTool = (action: string) => (all ? 'admin_' : '') + 'jobs_' + action;
   async function listJobs() {
-    jobs = (await api.call<{ jobs: Job[] }>(jobTool('list'), { offset })).jobs;
+    const filter = all && jobPrinter ? { printer: jobPrinter } : {};
+    jobs = (await api.call<{ jobs: Job[] }>(jobTool('list'), { offset, ...filter })).jobs;
+  }
+  async function listPrinters() {
+    const page = await api.call<{ printers: PrinterStats[]; users: PrinterAccess[] }>('admin_printers_list', {
+      offset: accessOffset,
+    });
+    stats = page.printers;
+    access = page.users;
+    if (!stats.some((row) => row.name === selectedPrinter)) selectedPrinter = stats[0]?.name ?? '';
   }
   async function refresh() {
     printers = (await api.call<{ printers: string[] }>('printers_list')).printers;
     if (!printers.includes(printer)) printer = printers[0] ?? '';
     await listJobs();
+    if (me?.admin) await listPrinters();
     if (me?.owner) {
       const page = await api.call<{ users: Account[]; queues: string[] }>('admin_users_list', {
         offset: userOffset,
@@ -143,6 +158,9 @@
       all = false;
       offset = 0;
       userOffset = 0;
+      accessOffset = 0;
+      jobPrinter = '';
+      selectedPrinter = '';
       tab = 'print';
       selectedJob = '';
       selectedUser = '';
@@ -208,6 +226,20 @@
     await refresh();
     message = 'Account removed';
   }
+  const holds = (row: PrinterAccess, name: string) => row.printers.split(',').includes(name);
+  async function setAccess(row: PrinterAccess, name: string, granted: boolean) {
+    await api.call('admin_printers_grant', { printer: name, pubkey: row.pubkey, granted });
+    message = `${granted ? 'Granted' : 'Revoked'} ${name} for ${label(row.pubkey)}`;
+    await refresh();
+  }
+  async function showJobs(name: string) {
+    all = true;
+    jobPrinter = name;
+    offset = 0;
+    selectedJob = '';
+    tab = 'jobs';
+    await listJobs();
+  }
   async function inspect(job: Job, cancel: boolean) {
     const updated = await api.call<Job>(jobTool(cancel ? 'cancel' : 'get'), { id: job.id });
     jobs = jobs.map((row) => (row.id === job.id ? updated : row));
@@ -251,7 +283,7 @@
         </button>
       </div>
     {:else}
-      <p class="dim">No printer is granted to this account. Ask the server owner for access.</p>
+      <p class="dim">No printer is granted to this account. Ask an administrator for access.</p>
     {/if}
   </fieldset>
 {/snippet}
@@ -316,13 +348,12 @@
           </fieldset>
         {/if}
       {:else}
-        <div class="layout" class:split={wide.current}>
-          {#if wide.current}{@render printPane()}{/if}
+        <div class="layout">
           <div class="stack">
             <div class="tabs">
               <menu role="tablist">
                 {#each tabs as [id, name] (id)}
-                  <button role="tab" aria-selected={shown === id} aria-controls="panel" onclick={() => (tab = id)}>
+                  <button role="tab" aria-selected={tab === id} aria-controls="panel" onclick={() => (tab = id)}>
                     {name}
                   </button>
                 {/each}
@@ -337,9 +368,9 @@
               </div>
             </div>
             <div role="tabpanel" id="panel">
-              {#if shown === 'print'}
+              {#if tab === 'print'}
                 {@render printPane()}
-              {:else if shown === 'jobs'}
+              {:else if tab === 'jobs'}
                 {#if me.admin}
                   <div class="row">
                     <input
@@ -349,6 +380,7 @@
                       onchange={() =>
                         act(async () => {
                           all = !all;
+                          jobPrinter = '';
                           offset = 0;
                           selectedJob = '';
                           await listJobs();
@@ -356,6 +388,19 @@
                     />
                     <label for="all-jobs">Show every user's jobs</label>
                   </div>
+                  {#if all && jobPrinter}
+                    <div class="row">
+                      <span class="grow ellipsis dim">Printer: {jobPrinter}</span>
+                      <button
+                        onclick={() =>
+                          act(async () => {
+                            jobPrinter = '';
+                            offset = 0;
+                            await listJobs();
+                          })}>Show all printers</button
+                      >
+                    </div>
+                  {/if}
                 {/if}
                 <ul class="list" role="listbox" aria-label="Print jobs">
                   {#each jobs as row (row.id)}
@@ -406,7 +451,90 @@
                     >
                   </div>
                 </div>
-              {:else if shown === 'accounts'}
+              {:else if tab === 'printers'}
+                <ul class="list" role="listbox" aria-label="Printers">
+                  {#each stats as row (row.name)}
+                    <li
+                      role="option"
+                      tabindex="0"
+                      aria-selected={row.name === selectedPrinter}
+                      onclick={() => (selectedPrinter = row.name)}
+                      onkeydown={(e) => onEnter(e, () => (selectedPrinter = row.name))}
+                    >
+                      <span class="ellipsis">{row.name}</span>
+                      <span class="status">{row.active} active</span>
+                      <span class="meta ellipsis">
+                        {row.today} today · {access.filter((a) => holds(a, row.name)).length} with access
+                      </span>
+                    </li>
+                  {:else}
+                    <li class="empty">No printers are configured on this server.</li>
+                  {/each}
+                </ul>
+                {#if queue}
+                  <div class="row">
+                    <button onclick={() => act(() => showJobs(queue.name))}>Show jobs</button>
+                  </div>
+                  <fieldset class="group">
+                    <legend>Who can print on {queue.name}</legend>
+                    <div class="stack">
+                      {#each access as row, i (row.pubkey)}
+                        <div class="row">
+                          <input
+                            id="access-{i}"
+                            type="checkbox"
+                            checked={holds(row, queue.name)}
+                            disabled={!!row.owner && !me.owner}
+                            onchange={(e) => {
+                              const box = e.currentTarget;
+                              // The box flips before the call; undo it if the server refuses.
+                              act(() =>
+                                setAccess(row, queue.name, box.checked).catch((err) => {
+                                  box.checked = holds(row, queue.name);
+                                  throw err;
+                                }),
+                              );
+                            }}
+                          />
+                          <label for="access-{i}" class="ellipsis" title={npub(row.pubkey)}>
+                            {label(row.pubkey)}{row.pubkey === user ? ' (you)' : ''}
+                            <span class="dim">
+                              · {row.owner ? 'Owner' : row.admin ? 'Admin' : 'User'}{row.enabled ? '' : ' · disabled'}
+                            </span>
+                          </label>
+                        </div>
+                      {:else}
+                        <p class="dim">No accounts on this page.</p>
+                      {/each}
+                    </div>
+                    <div class="row">
+                      <span class="grow dim">{me.owner ? 'Add accounts on the Accounts tab.' : ''}</span>
+                      <div class="pager">
+                        <button
+                          title="Previous page"
+                          aria-label="Previous page"
+                          disabled={!accessOffset}
+                          onclick={() =>
+                            act(async () => {
+                              accessOffset -= PAGE;
+                              await listPrinters();
+                            })}>‹</button
+                        >
+                        <button
+                          title="Next page"
+                          aria-label="Next page"
+                          disabled={access.length < PAGE}
+                          onclick={() =>
+                            act(async () => {
+                              accessOffset += PAGE;
+                              await listPrinters();
+                            })}>›</button
+                        >
+                      </div>
+                    </div>
+                  </fieldset>
+                {/if}
+              {:else if tab === 'accounts'}
                 <ul class="list" role="listbox" aria-label="Accounts">
                   {#each users as row (row.pubkey)}
                     <li

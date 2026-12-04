@@ -383,11 +383,8 @@ dialog.progress-dialog .xp-dialog-buttons button {
 
 /* --- Tiers --- */
 
-/* Wide frames show the print pane beside the tabbed lists. */
+/* Wide frames give the lists more height. */
 @container (min-width: 760px) {
-  .layout.split {
-    grid-template-columns: minmax(280px, 1fr) 2fr;
-  }
   .list {
     max-height: calc(100vh - 190px);
   }
