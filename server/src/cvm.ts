@@ -93,9 +93,11 @@ export function makeServer(portal: Portal, serverKey: string) {
     sessions.delete(session);
     return {};
   });
-  tool('printers_list', {}, 'user', (_, actor) => ({
-    printers: portal.queues.filter((q) => portal.user(actor).printers.split(',').includes(q)),
-  }));
+  tool('printers_list', {}, 'user', async (_, actor) => {
+    const printers = portal.queues.filter((q) => portal.user(actor).printers.split(',').includes(q));
+    const formats = await Promise.all(printers.map((p) => portal.formats(p)));
+    return { printers, formats: Object.fromEntries(printers.map((p, i) => [p, formats[i]])) };
+  });
   tool('uploads_begin', { id, size: z.number().int().min(1).max(MAX_BYTES), digest: key }, 'user', (a, u) =>
     portal.begin(u, a.id, a.size, a.digest),
   );

@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { client, FsPickerUnavailable, loadRecent, pickPdf, readPdfFile, saveRecent, type LoginStep, type PickedPdf } from '../api.js';
+  import { ACCEPT, client, FsPickerUnavailable, loadRecent, pickDocument, readDocumentFile, saveRecent, type LoginStep, type PickedFile } from '../api.js';
   import ProgressDialog from './ProgressDialog.svelte';
+  import Preview from './Preview.svelte';
+  import { describe, PDF } from '../formats.js';
   import { runtimeHasDomain } from '../domain-availability.js';
   import { parsePubkey, parseServerAddress } from '../address.js';
   import { forget, remember, type RecentServer } from '../recent.js';
@@ -32,7 +34,11 @@
   let tab = $state<'print' | 'jobs' | 'printers' | 'accounts'>('print');
   let printers = $state.raw<string[]>([]),
     printer = $state('');
-  let file = $state.raw<PickedPdf>();
+  // MIME types each granted queue accepts; older servers send none, meaning PDF only.
+  let formats = $state.raw<Record<string, string[]>>({});
+  let file = $state.raw<PickedFile>();
+  const accepted = $derived(formats[printer] ?? [PDF]);
+  const unsupported = $derived(!!file && !accepted.includes(file.format.mime));
   // Browse uses the shell's NAP-FS picker, and falls back for good to a plain
   // file input when fs is absent or its picker fails (some shells inject fs
   // but answer pickFile with `unsupported`).
@@ -42,7 +48,7 @@
     if (fsPicker) {
       await act(async () => {
         try {
-          file = await pickPdf();
+          file = await pickDocument();
           attempted = false;
         } catch (e) {
           if (!(e instanceof FsPickerUnavailable)) throw e;
@@ -138,7 +144,9 @@
     if (!stats.some((row) => row.name === selectedPrinter)) selectedPrinter = stats[0]?.name ?? '';
   }
   async function refresh(account = me) {
-    printers = (await api.call<{ printers: string[] }>('printers_list')).printers;
+    const list = await api.call<{ printers: string[]; formats?: Record<string, string[]> }>('printers_list');
+    printers = list.printers;
+    formats = list.formats ?? {};
     if (!printers.includes(printer)) printer = printers[0] ?? '';
     await listJobs();
     if (account?.admin) await listPrinters();
@@ -183,6 +191,7 @@
     me = undefined;
     printers = [];
     printer = '';
+    formats = {};
     jobs = [];
     users = [];
     queues = [];
@@ -201,7 +210,7 @@
     edit();
   }
   async function print() {
-    if (!file || !printer) return;
+    if (!file || !printer || unsupported) return;
     const { id, digest, bytes } = file;
     // After a lost submit response retry the identical operation, not a new upload/job.
     if (!attempted) {
@@ -296,7 +305,7 @@
 
 {#snippet printPane()}
   <fieldset class="group">
-    <legend>Print a PDF</legend>
+    <legend>Print a document</legend>
     <p class="dim ellipsis" title={npub(user)}>Printing as {label(user)}</p>
     {#if printers.length}
       <div class="stack">
@@ -311,7 +320,7 @@
           <input
             bind:this={fileInput}
             type="file"
-            accept="application/pdf,.pdf"
+            accept={ACCEPT}
             hidden
             onchange={(e) => {
               const input = e.currentTarget;
@@ -319,7 +328,7 @@
               input.value = '';
               if (chosen)
                 act(async () => {
-                  file = await readPdfFile(chosen);
+                  file = await readDocumentFile(chosen);
                   attempted = false;
                 });
             }}
@@ -329,9 +338,19 @@
           {file ? `${file.name} (${Math.ceil(file.bytes.length / 1024)} KB)` : 'No file selected'}
         </span>
       </div>
+      {#if file}
+        <Preview {file} />
+        {#if unsupported}
+          <p class="warn" role="alert">
+            {printer} cannot print {file.format.label} files. It accepts {describe(accepted)}.
+          </p>
+        {/if}
+      {:else}
+        <p class="dim">Accepts {describe(accepted)}, up to 2 MiB.</p>
+      {/if}
       {#if progress !== undefined}<progress max="1" value={progress}></progress>{/if}
       <div class="row">
-        <button disabled={!file || !printer} onclick={() => act(print)}>
+        <button disabled={!file || !printer || unsupported} onclick={() => act(print)}>
           {attempted ? 'Retry same job' : 'Print'}
         </button>
       </div>

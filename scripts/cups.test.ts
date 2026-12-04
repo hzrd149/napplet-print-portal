@@ -57,8 +57,9 @@ Allow all
     expect(await listQueues()).toEqual(['smoke']);
     const title = crypto.randomUUID();
     const pdf = Buffer.from('%PDF-1.4\n%%EOF\n');
-    await expect(cups.submit('missing', title, pdf)).rejects.toThrow(PrintRejected);
-    const id = await cups.submit('smoke', title, pdf);
+    await expect(cups.submit('missing', title, pdf, 'application/pdf')).rejects.toThrow(PrintRejected);
+    expect(await cups.formats('smoke')).toContain('application/octet-stream');
+    const id = await cups.submit('smoke', title, pdf, 'application/pdf');
     expect(await cups.inspect(title, 'smoke', id, false)).toBe('queued');
     expect(await cups.inspect('different job', 'smoke', id, true)).toBe('unknown');
     expect(await cups.inspect(title, 'smoke', null, false)).toBe('queued');

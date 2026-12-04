@@ -130,21 +130,28 @@ function jobsOnQueue(response: IppResponse, printer: string) {
 }
 
 export const cups: Queue = {
-  async submit(printer, title, pdf) {
+  async submit(printer, title, document, format) {
     const result = await queueRequest(
       printer,
       IppOperation.PrintJob,
       [
         attr(IppTag.NameWithoutLanguage, 'job-name', title),
-        attr(IppTag.MimeMediaType, 'document-format', 'application/pdf'),
+        attr(IppTag.MimeMediaType, 'document-format', format),
       ],
-      pdf,
+      document,
     );
     if (result.statusCode >= 0x0400 && result.statusCode < 0x0600)
       throw new PrintRejected(`CUPS rejected the print job (IPP 0x${result.statusCode.toString(16)})`);
     const id = groups(result, IppTag.JobAttributes)[0]?.['job-id'];
     if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1) throw Error('Missing CUPS receipt');
     return id;
+  },
+  async formats(printer) {
+    const result = await queueRequest(printer, IppOperation.GetPrinterAttributes, [
+      attr(IppTag.Keyword, 'requested-attributes', 'document-format-supported'),
+    ]);
+    const value = groups(result, IppTag.PrinterAttributes)[0]?.['document-format-supported'];
+    return (Array.isArray(value) ? value : [value]).filter((v): v is string => typeof v === 'string');
   },
   async finished(printer) {
     const result = await queueRequest(printer, IppOperation.GetJobs, [

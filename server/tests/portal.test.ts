@@ -11,9 +11,11 @@ import { PROOF_KIND } from '../../src/protocol.ts';
 test('two accounts: provision, authenticate, upload, retry, cancel and revoke', async () => {
   const db = new Database(':memory:');
   let printed = 0;
+  const handed: string[] = [];
   let finished = new Map<string, { id: number; status: string }>();
   const portal = new Portal(db, ['office'], {
-    submit: async () => ++printed,
+    submit: async (_printer, _title, _document, format) => (handed.push(format), ++printed),
+    formats: async () => ['application/octet-stream', 'image/png', 'text/plain'],
     inspect: async (_id, _printer, _cupsId, cancel) => (cancel ? 'cancellation requested' : 'queued'),
     finished: async () => finished,
   });
@@ -95,8 +97,7 @@ test('two accounts: provision, authenticate, upload, retry, cancel and revoke', 
     await expect(call(aliceSession, 'admin_users_set_role', { pubkey: admin, admin: false })).rejects.toThrow(
       'owner',
     );
-    const bytes = Buffer.from('%PDF-1.4\nfixture');
-    async function stage() {
+    async function stage(bytes = Buffer.from('%PDF-1.4\nfixture')) {
       const id = crypto.randomUUID();
       await call(bobSession, 'uploads_begin', {
         id,
@@ -108,10 +109,21 @@ test('two accounts: provision, authenticate, upload, retry, cancel and revoke', 
       await call(bobSession, 'uploads_put', chunk);
       return { id, printer: 'office' };
     }
-    const job = await stage();
+    expect(await call(bobSession, 'printers_list')).toEqual({
+      printers: ['office'],
+      formats: { office: ['application/pdf', 'image/png', 'text/plain'] },
+    });
+    // Sniffed on the server: a JPEG is refused where CUPS lists none, before any quota is spent.
+    const jpeg = await stage(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]));
+    await expect(call(bobSession, 'jobs_submit', jpeg)).rejects.toThrow('office cannot print this file type');
+    await expect(call(bobSession, 'jobs_submit', await stage(Buffer.from([0, 1, 2])))).rejects.toThrow(
+      'cannot print this file type',
+    );
+    const job = await stage(Buffer.from('Hello\r\n\fprinter\n'));
     await call(bobSession, 'jobs_submit', job);
     await call(bobSession, 'jobs_submit', job);
     expect(printed).toBe(1);
+    expect(handed).toEqual(['text/plain']);
     await expect(call(bobSession, 'jobs_submit', await stage())).rejects.toThrow('quota');
     await expect(call(aliceSession, 'jobs_get', { id: job.id })).rejects.toThrow('unavailable');
     expect((await call(aliceSession, 'admin_jobs_cancel', { id: job.id })).status).toBe(
@@ -155,6 +167,7 @@ test('a confirmed rejection frees quota; an uncertain handoff remains idempotent
       throw Error('Receipt lost');
     },
     inspect: async () => 'unknown',
+    formats: async () => { throw Error('Scheduler unavailable'); },
     finished: async () => { throw Error('Scheduler unavailable'); },
   });
   const user = getPublicKey(generateSecretKey());

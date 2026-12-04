@@ -2,6 +2,7 @@ import { cvm, fs, identity, outbox, storage } from '@napplet/sdk';
 import { parseServerAddress } from './address.js';
 import { runtimeHasDomain } from './domain-availability.js';
 import { parseRecent, type RecentServer } from './recent.js';
+import { FORMATS, formatOf, sniffFormat } from './formats.js';
 import { CHUNK_BYTES, MAX_BYTES, PROOF_KIND, type Account } from './protocol.js';
 
 export type LoginStep = 'contact' | 'sign' | 'verify';
@@ -51,19 +52,22 @@ export function client(address: string, user: string) {
 /** The shell's NAP-FS picker failed for a reason other than the user cancelling. */
 export class FsPickerUnavailable extends Error {}
 
-/** Pick a PDF through the shell's NAP-FS file dialog. */
-export async function pickPdf() {
+/** Pick a document through the shell's NAP-FS file dialog. */
+export async function pickDocument() {
   let entries;
   try {
-    ({ entries } = await fs.pickFile({ permissions: ['read'], accept: [{ mime: 'application/pdf' }] }));
+    ({ entries } = await fs.pickFile({
+      permissions: ['read'],
+      accept: FORMATS.flatMap((f) => [{ mime: f.mime }, ...f.extensions.map((extension) => ({ extension }))]),
+    }));
   } catch (e) {
     const reason = e instanceof Error ? e.message : String(e);
-    if (reason === 'cancelled') throw Error('No PDF selected');
+    if (reason === 'cancelled') throw Error('No file selected');
     // e.g. `unsupported`: the shell injects fs but has no picker.
     throw new FsPickerUnavailable(reason);
   }
   const entry = entries[0];
-  if (!entry) throw Error('No PDF selected');
+  if (!entry) throw Error('No file selected');
   const size = checkSize((await fs.stat(entry.path)).size);
   const bytes = new Uint8Array(size);
   let offset = 0;
@@ -75,26 +79,32 @@ export async function pickPdf() {
     bytes.set(part, offset);
     offset += part.length;
   }
-  return pdf(entry.name, bytes);
+  return picked(entry.name, bytes);
 }
 
-/** Read a PDF from a plain `<input type="file">`, for shells without NAP-FS. */
-export async function readPdfFile(file: File) {
+/** The `accept` attribute for the plain file input fallback. */
+export const ACCEPT = FORMATS.flatMap((f) => [f.mime, ...f.extensions]).join(',');
+
+/** Read a document from a plain `<input type="file">`, for shells without NAP-FS. */
+export async function readDocumentFile(file: File) {
   checkSize(file.size);
-  return pdf(file.name, new Uint8Array(await file.arrayBuffer()));
+  return picked(file.name, new Uint8Array(await file.arrayBuffer()));
 }
 
-export type PickedPdf = Awaited<ReturnType<typeof pdf>>;
+export type PickedFile = Awaited<ReturnType<typeof picked>>;
 
 function checkSize(size: number | undefined) {
-  if (!size || size > MAX_BYTES) throw Error('Choose a PDF up to 2 MiB');
+  if (!size || size > MAX_BYTES) throw Error('Choose a file up to 2 MiB');
   return size;
 }
 
-async function pdf(name: string, bytes: Uint8Array<ArrayBuffer>) {
+/** Hash a picked file and identify its format from its bytes, not its name. */
+async function picked(name: string, bytes: Uint8Array<ArrayBuffer>) {
+  const format = formatOf(sniffFormat(bytes) ?? '');
+  if (!format) throw Error('Unsupported file: choose a PDF, image, PostScript or plain text file');
   const hash = await crypto.subtle.digest('SHA-256', bytes);
   const digest = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
-  return { id: crypto.randomUUID(), name, bytes, digest };
+  return { id: crypto.randomUUID(), name, bytes, digest, format };
 }
 
 // Recent servers live in optional NAP-STORAGE, one list per shell user. Storage

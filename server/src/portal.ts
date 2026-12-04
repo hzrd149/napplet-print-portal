@@ -1,12 +1,15 @@
 import { Database } from 'bun:sqlite';
 import { createHash } from 'node:crypto';
 import { CHUNK_BYTES, MAX_BYTES, TERMINAL_JOB_STATUSES, type Account, type Job } from '../../src/protocol.ts';
+import { FORMATS, PDF, sniffFormat } from '../../src/formats.ts';
 
 /** A definitive negative Print-Job response from CUPS. */
 export class PrintRejected extends Error {}
 
 export interface Queue {
-  submit(printer: string, title: string, pdf: Buffer): Promise<number>;
+  submit(printer: string, title: string, document: Buffer, format: string): Promise<number>;
+  /** The queue's `document-format-supported` MIME types. */
+  formats(printer: string): Promise<string[]>;
   inspect(title: string, printer: string, cupsId: number | null, cancel: boolean): Promise<string>;
   finished(printer: string): Promise<Map<string, { id: number; status: string }>>;
 }
@@ -219,36 +222,51 @@ export class Portal {
   job(id: string) {
     return this.db.query<StoredJob, [string]>('SELECT * FROM jobs WHERE id=?').get(id);
   }
+  /** The portal formats `printer` accepts: PDF always, plus each other one CUPS lists for the queue. */
+  async formats(printer: string) {
+    let supported: string[] = [];
+    try {
+      supported = await this.cups.formats(printer);
+    } catch {
+      // Without an answer offer only PDF, which every queue has always taken.
+    }
+    return FORMATS.map((f) => f.mime).filter((mime) => mime === PDF || supported.includes(mime));
+  }
+  private existing(owner: string, id: string, printer: string) {
+    const prior = this.job(id);
+    if (prior && (prior.owner !== owner || prior.printer !== printer)) throw Error('Job conflict');
+    return prior;
+  }
   async submit(owner: string, id: string, printer: string) {
     const user = this.user(owner);
-    const prior = this.job(id);
-    if (prior) {
-      if (prior.owner !== owner || prior.printer !== printer) throw Error('Job conflict');
-      return prior;
-    }
+    const prior = this.existing(owner, id, printer);
+    if (prior) return prior;
     if (!this.queues.includes(printer) || !user.printers.split(',').includes(printer))
       throw Error('Printer access denied');
     const upload = this.upload(owner, id);
     const chunks = this.db
       .query<{ data: Uint8Array }, [string]>('SELECT data FROM chunks WHERE upload=? ORDER BY pos')
       .all(id);
-    const pdf = Buffer.concat(chunks.map((c) => c.data));
-    if (
-      pdf.length !== upload.size ||
-      createHash('sha256').update(pdf).digest('hex') !== upload.digest ||
-      pdf.subarray(0, 5).toString() !== '%PDF-'
-    )
-      throw Error('Incomplete upload or invalid PDF');
-    this.db
+    const document = Buffer.concat(chunks.map((c) => c.data));
+    if (document.length !== upload.size || createHash('sha256').update(document).digest('hex') !== upload.digest)
+      throw Error('Incomplete upload');
+    const format = sniffFormat(document);
+    if (!format || !(await this.formats(printer)).includes(format))
+      throw Error(`${printer} cannot print this file type`);
+    const created = this.db
       .transaction(() => {
+        // A concurrent retry may have committed the job while the formats were checked.
+        if (this.existing(owner, id, printer)) return false;
         if (this.jobsToday(owner) >= user.daily_jobs) throw Error('Daily job quota reached');
         this.db.run('INSERT INTO jobs VALUES(?,?,?,?,?,NULL)', [id, owner, printer, 'unknown', Date.now()]);
         this.db.run('DELETE FROM uploads WHERE id=?', [id]);
+        return true;
       })
       .immediate();
+    if (!created) return this.job(id)!;
     // Commit before crossing the physical side-effect boundary. Never resubmit an uncertain handoff.
     try {
-      const cupsId = await this.cups.submit(printer, id, pdf);
+      const cupsId = await this.cups.submit(printer, id, document, format);
       this.db.run("UPDATE jobs SET status=CASE WHEN status='unknown' THEN 'accepted' ELSE status END,cups_id=? WHERE id=?", [cupsId, id]);
     } catch (error) {
       if (error instanceof PrintRejected) {

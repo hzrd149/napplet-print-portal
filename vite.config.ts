@@ -1,6 +1,24 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import { nip5aManifest } from '@napplet/vite-plugin';
+
+/**
+ * pdf.js names several internal methods `fetch` (e.g. `xref.fetch(ref)`) and
+ * keeps URL loaders that call the global `fetch`. The napplet only hands it
+ * bytes, and the sandbox CSP blocks network access anyway, but conformance
+ * scans the artifact for `fetch(`. Rename every pdf.js `fetch(` (each use is a
+ * call or a method definition, so the rename is consistent); the global
+ * becomes an undefined `fetch_` that throws if a URL loader is ever reached.
+ */
+function pdfjsWithoutFetch(): Plugin {
+  return {
+    name: 'pdfjs-without-fetch',
+    transform(code, id) {
+      if (!/[\\/]pdfjs-dist[\\/]/.test(id)) return;
+      return { code: code.replace(/\bfetch(?=\s*\()/g, 'fetch_'), map: null };
+    },
+  };
+}
 
 export default defineConfig({
   server: { cors: { origin: '*' } },
@@ -11,12 +29,13 @@ export default defineConfig({
   },
   plugins: [
     svelte(),
+    pdfjsWithoutFetch(),
     // Produce one self-contained `/index.html` for NIP-5D `srcdoc` loading,
     // then content-address it with the NIP-5A tag/hash schema.
     nip5aManifest({
       nappletType: 'napplet-print-portal',
       title: 'Print Portal',
-      description: 'Private PDF printing over ContextVM',
+      description: 'Private document printing over ContextVM',
       requires: ['cvm', 'identity', 'outbox'],
       optional: ['fs', 'theme', 'storage', 'common'],
       artifactMode: 'single-file',

@@ -516,3 +516,54 @@ dialog.progress-dialog .xp-dialog-buttons button {
     display: none;
   }
 }
+
+/* --- Print preview --- */
+
+/* A sunken well like the lists, with the page drawn as paper inside it. */
+.preview {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 64px;
+  max-height: 50vh;
+  padding: var(--space-2);
+  overflow: auto;
+  background: color-mix(in srgb, var(--xp-treeview-border) 18%, var(--button-highlight));
+  border: 1px solid var(--xp-treeview-border);
+  border-radius: var(--radius);
+}
+
+.preview img,
+.preview canvas {
+  display: block;
+  box-sizing: border-box;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: calc(50vh - 2 * var(--space-2) - 2px);
+  object-fit: contain;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 35%);
+}
+
+.preview canvas[hidden] {
+  display: none;
+}
+
+.preview p {
+  text-align: center;
+}
+
+.pager {
+  justify-content: center;
+}
+
+.pager button {
+  min-width: var(--control-h);
+  padding-inline: var(--space-2);
+}
+
+p.warn {
+  color: #a33;
+}
