@@ -150,6 +150,21 @@ export function makeServer(portal: Portal, serverKey: string) {
         portal.inspect(u, a.id, admin, cancel),
       );
   }
+  tool('admin_printers_list', paging, 'admin', ({ offset }) => ({
+    printers: portal.printerStats(),
+    users: portal.db
+      .query('SELECT pubkey,admin,owner,enabled,printers FROM accounts ORDER BY pubkey LIMIT 50 OFFSET ?')
+      .all(offset),
+  }));
+  tool(
+    'admin_printers_grant',
+    { printer: z.string().max(128), pubkey: key, granted: z.boolean() },
+    'admin',
+    (a, u) => {
+      portal.grant(u, a.printer, a.pubkey, a.granted);
+      return {};
+    },
+  );
   tool('admin_users_list', paging, 'owner', ({ offset }) => ({
     queues: portal.queues,
     users: portal.db.query('SELECT * FROM accounts ORDER BY pubkey LIMIT 50 OFFSET ?').all(offset),

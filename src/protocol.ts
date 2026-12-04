@@ -11,6 +11,16 @@ export interface Account {
   daily_jobs: number;
 }
 
+/** A queue in the admin printers view, with its unfinished and today's job counts. */
+export interface PrinterStats {
+  name: string;
+  active: number;
+  today: number;
+}
+
+/** An account as the admin printers view sees it (no quota). */
+export type PrinterAccess = Pick<Account, 'pubkey' | 'admin' | 'owner' | 'enabled' | 'printers'>;
+
 export interface Job {
   id: string;
   owner: string;

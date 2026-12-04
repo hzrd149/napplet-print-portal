@@ -84,6 +84,41 @@ export class Portal {
       })
       .immediate();
   }
+  /** Grant or revoke one queue for one account. Admins may do this; the owner's grants stay the owner's. */
+  grant(actor: string, printer: string, key: string, granted: boolean) {
+    this.db
+      .transaction(() => {
+        const admin = this.user(actor);
+        if (!admin.admin) throw Error('Administrator required');
+        if (!this.queues.includes(printer)) throw Error('Unknown queue');
+        const target = this.db.query<Account, [string]>('SELECT * FROM accounts WHERE pubkey=?').get(key);
+        if (!target) throw Error('Unknown account');
+        if (target.owner && !admin.owner) throw Error("Only the server owner can change the owner's printers");
+        const held = new Set(target.printers.split(',').filter(Boolean));
+        if (granted === held.has(printer)) return;
+        if (granted) held.add(printer);
+        else held.delete(printer);
+        const printers = this.queues.filter((q) => held.has(q)).join(',');
+        this.db.run('UPDATE users SET printers=? WHERE pubkey=?', [printers, key]);
+        this.audit(actor, granted ? 'grant' : 'revoke', key, printer);
+      })
+      .immediate();
+  }
+  /** Per-queue activity for the printers view: unfinished jobs and jobs since UTC midnight. */
+  printerStats() {
+    const midnight = new Date();
+    midnight.setUTCHours(0, 0, 0, 0);
+    const rows = this.db
+      .query<{ printer: string; active: number; today: number }, [number]>(
+        `SELECT printer, SUM(status NOT IN ('completed','cancelled','failed')) AS active,
+          SUM(created>=?) AS today FROM jobs GROUP BY printer`,
+      )
+      .all(midnight.getTime());
+    return this.queues.map((name) => {
+      const row = rows.find((r) => r.printer === name);
+      return { name, active: row?.active ?? 0, today: row?.today ?? 0 };
+    });
+  }
   expire() {
     this.db.run('DELETE FROM uploads WHERE expires<=?', [Date.now()]);
   }

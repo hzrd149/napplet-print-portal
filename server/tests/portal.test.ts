@@ -60,6 +60,26 @@ test('two accounts: provision, authenticate, upload, retry, cancel and revoke', 
     await expect(call(bobSession, 'admin_users_list')).rejects.toThrow('owner');
     await call(aliceSession, 'admin_users_set_role', { pubkey: user, admin: true });
     expect((await call(bobSession, 'admin_jobs_list')).jobs).toHaveLength(0);
+    const view = await call(bobSession, 'admin_printers_list');
+    expect((view.printers as { name: string }[]).map((p) => p.name)).toEqual(portal.queues);
+    expect(view.users as { pubkey: string; printers: string }[]).toContainEqual(
+      expect.objectContaining({ pubkey: user, printers: 'office' }),
+    );
+    const grant = (session: string, pubkey: string, granted: boolean, printer = 'office') =>
+      call(session, 'admin_printers_grant', { printer, pubkey, granted });
+    await grant(bobSession, user, false);
+    expect(portal.db.query('SELECT printers FROM users WHERE pubkey=?').get(user)).toEqual({ printers: '' });
+    await grant(bobSession, user, true);
+    await grant(bobSession, user, true);
+    expect(portal.db.query('SELECT printers FROM users WHERE pubkey=?').get(user)).toEqual({ printers: 'office' });
+    expect(
+      portal.db.query("SELECT action FROM audit WHERE action IN ('grant','revoke') ORDER BY rowid").all(),
+    ).toEqual([{ action: 'revoke' }, { action: 'grant' }]);
+    await expect(grant(bobSession, admin, true)).rejects.toThrow('owner');
+    await expect(grant(bobSession, user, true, 'nowhere')).rejects.toThrow('Unknown queue');
+    await expect(grant(bobSession, serverKey, true)).rejects.toThrow('Unknown account');
+    await grant(aliceSession, admin, true);
+    await grant(aliceSession, admin, false);
     await expect(call(bobSession, 'admin_users_add', policy)).rejects.toThrow('owner');
     await expect(call(bobSession, 'admin_users_set_role', { pubkey: user, admin: true })).rejects.toThrow('owner');
     await expect(call(bobSession, 'admin_users_remove', { pubkey: admin })).rejects.toThrow('owner');
