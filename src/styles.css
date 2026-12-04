@@ -291,6 +291,77 @@ fieldset.group {
   opacity: 0.8;
 }
 
+/* Access checklist: one account per row; the whole label toggles the box.
+   XP draws the box as label::before outside the label, so the label must not
+   clip (no overflow: hidden here; only the name inside it truncates). */
+.list.access li {
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-3);
+  cursor: default;
+}
+
+.list.access li.empty {
+  display: block;
+  padding: var(--space-3);
+}
+
+.list.access li:hover:not(.empty) {
+  background: color-mix(in srgb, var(--button-highlight) 85%, var(--dialog-blue));
+}
+
+.list.access label {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-block: var(--space-2);
+  cursor: pointer;
+}
+
+/* Centre XP's box and tick on the padded label instead of its first line. */
+.list.access input[type='checkbox'] + label::before,
+.list.access input[type='checkbox']:checked + label::after {
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.list.access input[type='checkbox']:checked + label::after {
+  left: calc(var(--checkbox-left) + (var(--checkbox-width) - var(--checkmark-width)) / 2);
+}
+
+.list.access input:disabled + label {
+  cursor: not-allowed;
+}
+
+.list.access .who {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: top;
+}
+
+.list.access li:not(.granted) .who {
+  color: var(--xp-text-dim);
+}
+
+.tag {
+  display: inline-block;
+  margin-left: var(--space-2);
+  padding: 0 6px;
+  font-size: var(--font-size-small);
+  line-height: 16px;
+  vertical-align: top;
+  color: var(--xp-text-dim);
+  border: 1px solid color-mix(in srgb, var(--xp-treeview-border) 60%, transparent);
+  border-radius: 8px;
+}
+
+.tag.warn {
+  color: #a33;
+  border-color: color-mix(in srgb, #a33 50%, transparent);
+}
+
 .status {
   font-weight: bold;
   text-transform: capitalize;

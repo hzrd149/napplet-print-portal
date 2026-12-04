@@ -472,19 +472,24 @@
                   {/each}
                 </ul>
                 {#if queue}
-                  <div class="row">
-                    <button onclick={() => act(() => showJobs(queue.name))}>Show jobs</button>
-                  </div>
+                  {@const granted = access.filter((row) => holds(row, queue.name)).length}
                   <fieldset class="group">
-                    <legend>Who can print on {queue.name}</legend>
-                    <div class="stack">
+                    <legend>Access to {queue.name}</legend>
+                    <div class="row">
+                      <span class="grow dim">
+                        {granted} of {access.length} account{access.length === 1 ? '' : 's'} can print here
+                      </span>
+                      <button onclick={() => act(() => showJobs(queue.name))}>Show jobs</button>
+                    </div>
+                    <ul class="list access" aria-label="Accounts that can print on {queue.name}">
                       {#each access as row, i (row.pubkey)}
-                        <div class="row">
+                        {@const locked = !!row.owner && !me.owner}
+                        <li class:granted={holds(row, queue.name)}>
                           <input
                             id="access-{i}"
                             type="checkbox"
                             checked={holds(row, queue.name)}
-                            disabled={!!row.owner && !me.owner}
+                            disabled={locked}
                             onchange={(e) => {
                               const box = e.currentTarget;
                               // The box flips before the call; undo it if the server refuses.
@@ -496,42 +501,52 @@
                               );
                             }}
                           />
-                          <label for="access-{i}" class="ellipsis" title={npub(row.pubkey)}>
-                            {label(row.pubkey)}{row.pubkey === user ? ' (you)' : ''}
-                            <span class="dim">
-                              · {row.owner ? 'Owner' : row.admin ? 'Admin' : 'User'}{row.enabled ? '' : ' · disabled'}
-                            </span>
+                          <label
+                            for="access-{i}"
+                            title={locked ? "Only the server owner can change the owner's printers" : npub(row.pubkey)}
+                          >
+                            <span class="who">{label(row.pubkey)}</span>
+                            {#if row.pubkey === user}<span class="tag">You</span>{/if}
+                            <span class="tag">{row.owner ? 'Owner' : row.admin ? 'Admin' : 'User'}</span>
+                            {#if !row.enabled}<span class="tag warn">Disabled</span>{/if}
                           </label>
-                        </div>
+                        </li>
                       {:else}
-                        <p class="dim">No accounts on this page.</p>
+                        <li class="empty">No accounts on this page.</li>
                       {/each}
-                    </div>
-                    <div class="row">
-                      <span class="grow dim">{me.owner ? 'Add accounts on the Accounts tab.' : ''}</span>
-                      <div class="pager">
-                        <button
-                          title="Previous page"
-                          aria-label="Previous page"
-                          disabled={!accessOffset}
-                          onclick={() =>
-                            act(async () => {
-                              accessOffset -= PAGE;
-                              await listPrinters();
-                            })}>‹</button
-                        >
-                        <button
-                          title="Next page"
-                          aria-label="Next page"
-                          disabled={access.length < PAGE}
-                          onclick={() =>
-                            act(async () => {
-                              accessOffset += PAGE;
-                              await listPrinters();
-                            })}>›</button
-                        >
+                    </ul>
+                    {#if me.owner || accessOffset || access.length >= PAGE}
+                      <div class="row">
+                        {#if me.owner}
+                          <button onclick={() => (tab = 'accounts')}>Manage accounts…</button>
+                        {/if}
+                        <span class="grow"></span>
+                        {#if accessOffset || access.length >= PAGE}
+                          <div class="pager">
+                            <button
+                              title="Previous page"
+                              aria-label="Previous page"
+                              disabled={!accessOffset}
+                              onclick={() =>
+                                act(async () => {
+                                  accessOffset -= PAGE;
+                                  await listPrinters();
+                                })}>‹</button
+                            >
+                            <button
+                              title="Next page"
+                              aria-label="Next page"
+                              disabled={access.length < PAGE}
+                              onclick={() =>
+                                act(async () => {
+                                  accessOffset += PAGE;
+                                  await listPrinters();
+                                })}>›</button
+                            >
+                          </div>
+                        {/if}
                       </div>
-                    </div>
+                    {/if}
                   </fieldset>
                 {/if}
               {:else if tab === 'accounts'}
