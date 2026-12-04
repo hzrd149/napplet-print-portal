@@ -78,7 +78,7 @@
       </select>
     {/if}
     {#if caps.color.supported.length > 1}
-      <label for="opt-color">Colour:</label>
+      <label for="opt-color">Color:</label>
       <select id="opt-color" value={options.color ?? ''} onchange={(e) => set('color', e.currentTarget.value || undefined)}>
         {#if caps.color.default === null}<option value="">Printer default</option>{/if}
         {#each caps.color.supported as c (c)}<option value={c}>{label(COLOR_LABELS, c)}</option>{/each}

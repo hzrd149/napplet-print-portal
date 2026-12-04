@@ -111,7 +111,7 @@ export const SIDES_LABELS: Record<string, string> = {
 };
 
 export const COLOR_LABELS: Record<string, string> = {
-  color: 'Colour',
+  color: 'Color',
   monochrome: 'Black and white',
   'process-monochrome': 'Black and white (process)',
   auto: 'Automatic',
@@ -151,7 +151,7 @@ export function checkOptions(options: PrintOptions, caps: PrintCapabilities): Pr
   }
   out.media = pick('paper size', options.media, caps.media);
   out.sides = pick('duplex setting', options.sides, caps.sides);
-  out.color = pick('colour mode', options.color, caps.color);
+  out.color = pick('color mode', options.color, caps.color);
   out.orientation = pick('orientation', options.orientation, caps.orientation);
   out.scaling = pick('scaling', options.scaling, caps.scaling);
   out.numberUp = pick('pages per sheet', options.numberUp, caps.numberUp);

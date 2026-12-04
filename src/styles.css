@@ -100,7 +100,7 @@ input[type='checkbox'] + label {
 }
 
 /* XP.css pins the box to the label's top edge and the tick 1px below it,
- * which only lines up on its own 13px line. Centre both on the taller label:
+ * which only lines up on its own 13px line. Center both on the taller label:
  * the 15px box (13px + border) at -7px and the 11px tick at -5px, so the tick
  * sits inside the border and both land on whole pixels. */
 input[type='checkbox'] + label::before {
@@ -379,7 +379,7 @@ fieldset.group {
   cursor: pointer;
 }
 
-/* Centre XP's box and tick on the padded label instead of its first line. */
+/* Center XP's box and tick on the padded label instead of its first line. */
 .list.access input[type='checkbox'] + label::before,
 .list.access input[type='checkbox']:checked + label::after {
   top: 50%;

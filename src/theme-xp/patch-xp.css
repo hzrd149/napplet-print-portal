@@ -108,7 +108,7 @@ ul.tree-view {
   border-color: var(--xp-treeview-border);
 }
 
-/* Only the background is XP-specific; the label colour is fixed in the shared
+/* Only the background is XP-specific; the label color is fixed in the shared
  * GUI base, so patch.css handles it for every skin. */
 menu[role='tablist'] button {
   background: var(--xp-tab-bg);

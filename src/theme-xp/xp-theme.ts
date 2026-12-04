@@ -1,13 +1,13 @@
 /**
  * Maps a NAP-THEME payload onto XP.css's design tokens.
  *
- * NAP-THEME is a three-colour surface -- `background`, `text`, `primary` -- so
+ * NAP-THEME is a three-color surface -- `background`, `text`, `primary` -- so
  * everything else (the raised/sunken bevels, the title-bar gradient, the window
  * frame) is derived here.
  *
  * The gradient and frame tables below are not invented. Each entry records the
  * HSL offset of one real stop from XP.css's own Luna title bar / window frame
- * (and winXP's inactive title bar) relative to `#0050ee`, the body colour of the
+ * (and winXP's inactive title bar) relative to `#0050ee`, the body color of the
  * active gradient. Re-tinting therefore preserves the hand-tuned *shape* of the
  * original -- the highlight at the top, the darker lip at the bottom -- and only
  * moves the hue.

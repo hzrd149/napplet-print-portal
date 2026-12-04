@@ -88,7 +88,7 @@ body {
 }
 
 /* Fields sit on `--button-highlight`, not on the window surface, so their text
- * needs its own colour -- inheriting the body's would put light text on a light
+ * needs its own color -- inheriting the body's would put light text on a light
  * field under a dark shell theme. */
 input[type='text'],
 input[type='password'],

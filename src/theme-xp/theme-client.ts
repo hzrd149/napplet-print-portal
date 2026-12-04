@@ -28,7 +28,7 @@ function variablesFor(theme: Theme): XpThemeVariables {
   return values;
 }
 
-/** Follow the shell theme in XP colours. Call only when the theme domain is present. */
+/** Follow the shell theme in XP colors. Call only when the theme domain is present. */
 export function installXpTheme(): () => void {
   const update = (theme: Theme) => apply(variablesFor(theme));
   themeGet()
