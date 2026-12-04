@@ -4,6 +4,8 @@
   import { client, loadRecent, pickPdf, saveRecent } from '../api.js';
   import { parsePubkey, parseServerAddress } from '../address.js';
   import { forget, remember, type RecentServer } from '../recent.js';
+  import { npub, shortKey as short } from '../names.js';
+  import { label, nameOf } from '../profiles.svelte.js';
   import { CHUNK_BYTES, type Account, type Job } from '../protocol.js';
   let { user }: { user: string } = $props();
   const PAGE = 50;
@@ -40,6 +42,13 @@
   const shown = $derived(wide.current && tab === 'print' ? 'jobs' : tab);
   const job = $derived(jobs.find((row) => row.id === selectedJob));
   const account = $derived(users.find((row) => row.pubkey === selectedUser));
+  const targetKey = $derived.by(() => {
+    try {
+      return parsePubkey(target);
+    } catch {
+      return '';
+    }
+  });
   const tabs = $derived(
     [
       ...(wide.current ? [] : [['print', 'Print'] as const]),
@@ -47,7 +56,6 @@
       ...(me?.owner ? [['accounts', 'Accounts'] as const] : []),
     ] satisfies (readonly [typeof tab, string])[],
   );
-  const short = (key: string) => (key.length > 16 ? `${key.slice(0, 8)}…${key.slice(-6)}` : key);
   const when = (time: number) =>
     new Date(time).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
 
@@ -194,6 +202,7 @@
 {#snippet printPane()}
   <fieldset class="group">
     <legend>Print a PDF</legend>
+    <p class="dim ellipsis" title={npub(user)}>Printing as {label(user)}</p>
     {#if printers.length}
       <div class="stack">
         <label for="printer">Printer:</label>
@@ -338,7 +347,7 @@
                       <span class="ellipsis">{row.printer}</span>
                       <span class="status">{row.status}</span>
                       <span class="meta ellipsis">
-                        {when(row.created)}{#if all}&nbsp;· <span title={row.owner}>{short(row.owner)}</span>{/if}
+                        {when(row.created)}{#if all}&nbsp;· <span title={npub(row.owner)}>{label(row.owner)}</span>{/if}
                       </span>
                     </li>
                   {:else}
@@ -385,7 +394,7 @@
                       onclick={() => edit(row)}
                       onkeydown={(e) => onEnter(e, () => edit(row))}
                     >
-                      <span class="ellipsis" title={row.pubkey}>{short(row.pubkey)}{row.pubkey === user ? ' (you)' : ''}</span>
+                      <span class="ellipsis" title={npub(row.pubkey)}>{label(row.pubkey)}{row.pubkey === user ? ' (you)' : ''}</span>
                       <span>{row.owner ? 'Owner' : row.admin ? 'Admin' : 'User'}</span>
                       <span class="meta ellipsis">
                         {row.enabled ? 'Enabled' : 'Disabled'} · {row.daily_jobs}/day · {row.printers || 'no printers'}
@@ -429,6 +438,9 @@
                   <div class="stack">
                     <label for="target">Nostr account (npub or hex):</label>
                     <input id="target" type="text" disabled={editing} bind:value={target} />
+                    {#if targetKey && nameOf(targetKey)}
+                      <span class="dim ellipsis" title={npub(targetKey)}>{nameOf(targetKey)}</span>
+                    {/if}
                   </div>
                   <div class="row">
                     <label for="limit">Jobs per UTC day:</label>

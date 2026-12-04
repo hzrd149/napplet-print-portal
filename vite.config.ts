@@ -18,7 +18,7 @@ export default defineConfig({
       title: 'Print Portal',
       description: 'Private PDF printing over ContextVM',
       requires: ['cvm', 'identity', 'outbox', 'fs'],
-      optional: ['theme', 'storage'],
+      optional: ['theme', 'storage', 'common'],
       artifactMode: 'single-file',
     }),
   ],
