@@ -29,4 +29,9 @@
   });
 </script>
 
-{#if user}{#key user}<Portal {user} />{/key}{:else}<output>{message}</output>{/if}
+{#if user}{#key user}<Portal {user} />{/key}{:else}
+  <div class="window xp-fill xp-frameless">
+    <div class="window-body"><p>{message}</p></div>
+    <div class="status-bar"><p class="status-bar-field">Not signed in</p></div>
+  </div>
+{/if}

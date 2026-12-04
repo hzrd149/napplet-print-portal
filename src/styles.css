@@ -1,99 +1,373 @@
+/*
+ * Print Portal: Windows XP (Luna) look, modern ergonomics. ./theme-xp supplies
+ * the XP chrome (bevels, gradients, tabs, fieldsets, status bar); this file
+ * raises it from XP's 11px pixel font and 21px controls to a readable 14px
+ * scale with 32px hit targets, and lays the app out in its frame.
+ */
+@import './theme-xp/styles.css';
+
 :root {
-  --background: #f7f8fa;
-  --text: #18232b;
-  --primary: #276787;
-  font:
-    14px/1.45 system-ui,
-    sans-serif;
+  /* Tahoma was XP's own UI face; the shell's font, when sent, overrides it. */
+  --xp-font-body: Tahoma, 'Segoe UI', system-ui, sans-serif;
+  --font-size: 14px;
+  --font-size-small: 13px;
+  --control-h: 32px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --radius: 4px;
+  --focus-ring: 0 0 0 2px color-mix(in srgb, var(--dialog-blue) 55%, transparent);
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #182027;
-    --text: #e4eef4;
-    --primary: #9bd5ec;
-  }
-}
-* {
-  box-sizing: border-box;
-}
+
 html,
 body,
 #app {
   height: 100%;
   margin: 0;
-  color: var(--text);
-  background: var(--background);
+  overflow: hidden;
+  background: var(--surface);
 }
-#app {
-  padding: 8px;
-  overflow: auto;
-  overflow-wrap: anywhere;
+
+body {
+  font-size: var(--font-size);
+  line-height: 1.4;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
 }
-section,
-fieldset {
+
+input[type='text'],
+[data-select='text'] {
+  user-select: text;
+}
+
+/* XP.css pins most controls to an 11px pixel font; follow the body instead. */
+button,
+input,
+select,
+option,
+label,
+legend,
+.status-bar-field {
+  font-family: var(--xp-font-body);
+  font-size: inherit;
+}
+
+p {
+  margin: 0;
+}
+
+/* --- Controls --- */
+
+button {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: var(--control-h);
+  padding: 0 var(--space-3);
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+input[type='text'],
+input[type='number'],
+select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: var(--control-h);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius);
+}
+
+select {
+  padding-right: 28px;
+  background-position: right 6px center;
+  background-size: 18px;
+}
+
+input[type='number'] {
+  width: 100px;
+}
+
+/* XP's checkbox glyph is a fixed 13px SVG; widen the label as the hit target. */
+input[type='checkbox'] + label {
+  padding-block: 4px;
+  line-height: 1.3;
+}
+
+legend {
+  font-size: var(--font-size);
+  font-weight: bold;
+}
+
+progress {
+  box-sizing: border-box;
+  width: 100%;
+  height: 18px;
+}
+
+.dim {
+  color: var(--xp-text-dim);
+}
+
+.ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- Layout --- */
+
+/* The runtime draws the frame and title; we keep XP's surface and status bar.
+ * `.window.xp-fill` makes the body the scrolling region. */
+.window.xp-fill.xp-frameless {
+  font-size: var(--font-size);
+  background: var(--surface);
+}
+
+.window.xp-fill > .window-body {
+  container-type: inline-size;
+  margin: 0;
+  padding: var(--space-2);
+}
+
+/* The fieldset that disables every control while a call is in flight. */
+fieldset.busy-gate {
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
+  background: none;
+  display: grid;
+  gap: var(--space-2);
+}
+
+fieldset.busy-gate:disabled {
+  cursor: progress;
+}
+
+fieldset.group {
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-2) var(--space-3) var(--space-3);
   display: grid;
   align-content: start;
-  gap: 8px;
+  gap: var(--space-3);
+  border-radius: var(--radius);
 }
-nav,
-label,
-article {
+
+.row {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
-}
-article {
-  padding-block: 6px;
-  border-bottom: 1px solid color-mix(in srgb, var(--text) 25%, transparent);
-}
-input,
-select,
-button {
-  max-width: 100%;
+  align-items: center;
+  gap: var(--space-2);
   min-width: 0;
-  padding: 4px 8px;
-  min-height: 30px;
-  font: inherit;
-  color: inherit;
-  background: var(--background);
-  border: 1px solid color-mix(in srgb, var(--text) 50%, transparent);
-  border-radius: 4px;
 }
-button {
+
+.row .grow {
+  flex: 1 1 0;
+}
+
+.stack {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.layout {
+  display: grid;
+  gap: var(--space-3);
+  align-items: start;
+}
+
+/* --- Tabs --- */
+
+.tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.tabs menu[role='tablist'] {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+}
+
+.tabs menu[role='tablist'] button {
+  min-height: 30px;
+  padding: 0 var(--space-3) 2px;
+  white-space: nowrap;
+}
+
+.tabs .tools {
+  display: flex;
+  gap: var(--space-1);
+  padding-bottom: var(--space-1);
+}
+
+.tabs .tools button {
+  min-width: var(--control-h);
+  padding-inline: var(--space-2);
+  white-space: nowrap;
+}
+
+.tabs .tools .label {
+  margin-left: var(--space-1);
+}
+
+/* XP.css paints the panel from `--tab-bg`, which the theme client never maps;
+ * follow the selected tab instead so dark shell themes stay readable. */
+[role='tabpanel'] {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3);
+  color: var(--xp-text);
+  background: var(--xp-tab-bg-selected);
+}
+
+/* --- Sunken list views (XP.css 0.2.6 has no table) --- */
+
+.list {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 64px;
+  max-height: 50vh;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+  color: var(--xp-field-text);
+  background: var(--button-highlight);
+  border: 1px solid var(--xp-treeview-border);
+  border-radius: var(--radius);
+}
+
+.list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px var(--space-3);
+  padding: var(--space-2) var(--space-3);
   cursor: pointer;
 }
-button:focus-visible,
-input:focus-visible,
-select:focus-visible {
-  outline: 2px solid var(--primary);
+
+.list li + li {
+  border-top: 1px solid color-mix(in srgb, var(--xp-treeview-border) 35%, transparent);
 }
-.columns {
-  display: grid;
-  align-items: start;
-  gap: 12px;
+
+.list li:hover:not(.empty) {
+  background: color-mix(in srgb, var(--button-highlight) 85%, var(--dialog-blue));
 }
-output {
+
+.list li[aria-selected='true'],
+.list li[aria-selected='true']:hover {
+  color: var(--xp-menu-highlight-text);
+  background: var(--xp-menu-highlight);
+}
+
+.list li:focus-visible {
+  outline: 2px solid var(--dialog-blue);
+  outline-offset: -2px;
+}
+
+.list li.empty {
   display: block;
-  color: var(--primary);
+  padding: var(--space-3);
+  color: var(--xp-text-dim);
+  cursor: default;
 }
-h2 {
-  font-size: 1rem;
-  margin: 4px 0;
+
+.list .meta {
+  grid-column: 1 / -1;
+  font-size: var(--font-size-small);
+  opacity: 0.8;
 }
-@media (min-width: 600px) {
-  .columns {
-    grid-template-columns: 1fr 2fr;
+
+.status {
+  font-weight: bold;
+  text-transform: capitalize;
+}
+
+.pager {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.pager button {
+  min-width: var(--control-h);
+  padding-inline: var(--space-2);
+}
+
+/* --- Status bar --- */
+
+.status-bar {
+  min-height: 26px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.status-bar-field {
+  font-size: var(--font-size-small);
+  padding: 3px 6px;
+}
+
+/* --- Tiers --- */
+
+/* Wide frames show the print pane beside the tabbed lists. */
+@container (min-width: 760px) {
+  .layout.split {
+    grid-template-columns: minmax(280px, 1fr) 2fr;
+  }
+  .list {
+    max-height: calc(100vh - 190px);
   }
 }
-@media (min-width: 900px) {
-  .jobs {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
-    gap: 8px;
+
+/* Very wide: one line per row, details in their own column. */
+@container (min-width: 900px) {
+  .list li {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+  }
+  .list li > :nth-child(2) {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .list .meta {
+    grid-column: 2;
+    grid-row: 1;
+    font-size: inherit;
+  }
+}
+
+/* Compact frames keep the tab labels and drop the tool labels to glyphs. */
+@media (max-width: 479px) {
+  .tabs .tools .label {
+    display: none;
+  }
+}
+
+/* Tiny frames: tighter padding, one status field. Text stays readable. */
+@media (max-width: 239px), (max-height: 200px) {
+  :root {
+    --font-size: 13px;
+    --control-h: 28px;
+    --space-3: 8px;
+  }
+  .window.xp-fill > .window-body {
+    padding: var(--space-1);
+  }
+  .tabs menu[role='tablist'] button {
+    padding-inline: 6px;
+  }
+  .status-bar .status-bar-field:not(:first-child) {
+    display: none;
   }
 }

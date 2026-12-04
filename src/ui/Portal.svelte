@@ -1,13 +1,24 @@
 <script lang="ts">
-  import { client, pickPdf } from '../api.js';
-  import { parsePubkey } from '../address.js';
+  import { onMount } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
+  import { client, loadRecent, pickPdf, saveRecent } from '../api.js';
+  import { parsePubkey, parseServerAddress } from '../address.js';
+  import { forget, remember, type RecentServer } from '../recent.js';
   import { CHUNK_BYTES, type Account, type Job } from '../protocol.js';
   let { user }: { user: string } = $props();
+  const PAGE = 50;
+  const TERMINAL = ['completed', 'cancelled', 'failed'];
+  // Wide frames keep the print pane beside the lists (matches the CSS split tier).
+  const wide = new MediaQuery('min-width: 772px');
   let address = $state(import.meta.env.VITE_PRINT_SERVER ?? '');
+  let recent = $state<RecentServer[]>([]),
+    selectedRecent = $state('');
   let api: ReturnType<typeof client>;
   let me = $state<Account>();
   let busy = $state(false),
     message = $state('');
+  let progress = $state<number>();
+  let tab = $state<'print' | 'jobs' | 'accounts'>('print');
   let printers = $state<string[]>([]),
     printer = $state('');
   let file = $state.raw<Awaited<ReturnType<typeof pickPdf>>>();
@@ -18,11 +29,42 @@
   let jobs = $state<Job[]>([]),
     users = $state<Account[]>([]),
     queues = $state<string[]>([]);
+  let selectedJob = $state(''),
+    selectedUser = $state('');
   let editing = $state(false),
     target = $state(''),
     grants = $state<string[]>([]),
     limit = $state(10),
     enabled = $state(true);
+
+  const shown = $derived(wide.current && tab === 'print' ? 'jobs' : tab);
+  const job = $derived(jobs.find((row) => row.id === selectedJob));
+  const account = $derived(users.find((row) => row.pubkey === selectedUser));
+  const tabs = $derived(
+    [
+      ...(wide.current ? [] : [['print', 'Print'] as const]),
+      ['jobs', all ? 'All jobs' : 'My jobs'] as const,
+      ...(me?.owner ? [['accounts', 'Accounts'] as const] : []),
+    ] satisfies (readonly [typeof tab, string])[],
+  );
+  const short = (key: string) => (key.length > 16 ? `${key.slice(0, 8)}…${key.slice(-6)}` : key);
+  const when = (time: number) =>
+    new Date(time).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
+
+  onMount(() => {
+    loadRecent(user).then((list) => {
+      recent = list;
+      if (!address && list[0]) {
+        address = list[0].address;
+        selectedRecent = list[0].pubkey;
+      }
+    });
+  });
+  function keepRecent(next: RecentServer[]) {
+    recent = next;
+    void saveRecent(user, next);
+  }
+
   async function act(fn: () => Promise<void>) {
     if (busy) return;
     busy = true;
@@ -33,6 +75,7 @@
       message = e instanceof Error ? e.message : String(e);
     } finally {
       busy = false;
+      progress = undefined;
     }
   }
   const jobTool = (action: string) => (all ? 'admin_' : '') + 'jobs_' + action;
@@ -54,7 +97,28 @@
   async function connect() {
     api = client(address, user);
     me = await api.login();
+    // Prefer the queue last used on this server; refresh() keeps it if still granted.
+    const { pubkey } = parseServerAddress(address);
+    printer = recent.find((row) => row.pubkey === pubkey)?.printer ?? '';
     await refresh();
+    keepRecent(remember(recent, address, Date.now()));
+    message = 'Signed in';
+  }
+  async function disconnect() {
+    try {
+      await api.call('logout');
+    } finally {
+      me = undefined;
+      file = undefined;
+      attempted = false;
+      all = false;
+      offset = 0;
+      userOffset = 0;
+      tab = 'print';
+      selectedJob = '';
+      selectedUser = '';
+      edit();
+    }
   }
   async function print() {
     if (!file || !printer) return;
@@ -67,21 +131,27 @@
         size: bytes.length,
       });
       for (let pos = 0; pos < bytes.length; pos += CHUNK_BYTES) {
+        progress = pos / bytes.length;
         if (positions.includes(pos)) continue;
-        message = `Uploading ${Math.floor((100 * pos) / bytes.length)}%`;
+        message = `Uploading ${Math.floor(100 * progress)}%`;
         const data = btoa(String.fromCharCode(...bytes.subarray(pos, pos + CHUNK_BYTES)));
         await api.call('uploads_put', { id, pos, data });
       }
+      progress = 1;
       attempted = true;
     }
+    message = 'Sending to printer…';
     const job = await api.call<Job>('jobs_submit', { id, printer });
+    keepRecent(remember(recent, address, Date.now(), printer));
     file = undefined;
     attempted = false;
     message = `Job ${job.status}`;
+    selectedJob = job.id;
     await listJobs();
   }
   function edit(account?: Account) {
     editing = !!account;
+    selectedUser = account?.pubkey ?? '';
     target = account?.pubkey ?? '';
     limit = account?.daily_jobs ?? 10;
     enabled = !!(account?.enabled ?? true);
@@ -94,176 +164,307 @@
       daily_jobs: limit,
       enabled,
     });
+    message = editing ? 'Account saved' : 'Account added';
     edit();
     await refresh();
+  }
+  async function setRole(account: Account) {
+    await api.call('admin_users_set_role', { pubkey: account.pubkey, admin: !account.admin });
+    await refresh();
+  }
+  async function removeAccount(account: Account) {
+    await api.call('admin_users_remove', { pubkey: account.pubkey });
+    edit();
+    await refresh();
+    message = 'Account removed';
   }
   async function inspect(job: Job, cancel: boolean) {
     const updated = await api.call<Job>(jobTool(cancel ? 'cancel' : 'get'), { id: job.id });
     jobs = jobs.map((row) => (row.id === job.id ? updated : row));
-    message = updated.status;
+    message = `Job ${updated.status}`;
+  }
+  function onEnter(event: KeyboardEvent, fn: () => void) {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      fn();
+    }
   }
 </script>
 
-<fieldset disabled={busy}>
-  {#if !me}
-    <label>Print server <input placeholder="nprofile or server pubkey" bind:value={address} /></label>
-    <button disabled={!address} onclick={() => act(connect)}>Connect and sign in</button>
-  {:else}
-    <nav>
-      <button onclick={() => act(refresh)}>Refresh lists</button>
-      <button
-        onclick={() =>
-          act(async () => {
-            try {
-              await api.call('logout');
-            } finally {
-              me = undefined;
-              file = undefined;
+{#snippet printPane()}
+  <fieldset class="group">
+    <legend>Print a PDF</legend>
+    {#if printers.length}
+      <div class="stack">
+        <label for="printer">Printer:</label>
+        <select id="printer" disabled={attempted} bind:value={printer}>
+          {#each printers as p}<option>{p}</option>{/each}
+        </select>
+      </div>
+      <div class="row">
+        <button
+          onclick={() =>
+            act(async () => {
+              file = await pickPdf();
               attempted = false;
-              all = false;
-              offset = 0;
-              userOffset = 0;
-              edit();
-            }
-          })}
-      >
-        Disconnect
-      </button>
-    </nav>
-    <div class="columns">
-      <section>
-        <h2>Print a PDF</h2>
-        <label>
-          Printer <select disabled={attempted} bind:value={printer}>
-            {#each printers as p}<option>{p}</option>{/each}
-          </select>
-        </label>
-        {#if printers.length}
-          <button
-            onclick={() =>
-              act(async () => {
-                file = await pickPdf();
-                attempted = false;
-              })}
-          >
-            Choose PDF
-          </button>
-          {#if file}<span>{file.name} · {Math.ceil(file.bytes.length / 1024)} KiB</span>
-            <button onclick={() => act(print)}>{attempted ? 'Retry same job' : 'Print'}</button>{/if}
-        {:else}<span>No printer granted to this account.</span>{/if}
-      </section>
-      <section>
-        <nav>
-          <h2>{all ? 'All jobs' : 'My jobs'}</h2>
-          {#if me.admin}<button
-              onclick={() =>
-                act(async () => {
-                  all = !all;
-                  offset = 0;
-                  await listJobs();
-                })}
-            >
-              {all ? 'My jobs' : 'All jobs'}
-            </button>{/if}
-        </nav>
-        <div class="jobs">
-          {#each jobs as job (job.id)}<article>
-              <span>{job.printer} · {job.status} · {new Date(job.created).toLocaleString()}</span>
-              {#if all}<small title={job.owner}>{job.owner.slice(0, 12)}</small>{/if}
-              <button onclick={() => act(() => inspect(job, false))}>Check status</button>
-              {#if !['completed', 'cancelled', 'failed'].includes(job.status)}<button
-                  onclick={() => act(() => inspect(job, true))}
+            })}>Browse…</button
+        >
+        <span class="ellipsis grow dim" title={file?.name}>
+          {file ? `${file.name} (${Math.ceil(file.bytes.length / 1024)} KB)` : 'No file selected'}
+        </span>
+      </div>
+      {#if progress !== undefined}<progress max="1" value={progress}></progress>{/if}
+      <div class="row">
+        <button disabled={!file || !printer} onclick={() => act(print)}>
+          {attempted ? 'Retry same job' : 'Print'}
+        </button>
+      </div>
+    {:else}
+      <p class="dim">No printer is granted to this account. Ask the server owner for access.</p>
+    {/if}
+  </fieldset>
+{/snippet}
+
+<div class="window xp-fill xp-frameless">
+  <div class="window-body">
+    <fieldset class="busy-gate" disabled={busy}>
+      {#if !me}
+        <fieldset class="group">
+          <legend>Print server</legend>
+          <div class="stack">
+            <label for="server">Server address (nprofile or pubkey):</label>
+            <input
+              id="server"
+              type="text"
+              placeholder="nprofile1…"
+              bind:value={address}
+              onkeydown={(e) => e.key === 'Enter' && address && act(connect)}
+            />
+          </div>
+          <div class="row">
+            <button disabled={!address} onclick={() => act(connect)}>Connect</button>
+          </div>
+        </fieldset>
+        {#if recent.length}
+          <fieldset class="group">
+            <legend>Recent servers</legend>
+            <ul class="list" role="listbox" aria-label="Recent servers">
+              {#each recent as row (row.pubkey)}
+                <li
+                  role="option"
+                  tabindex="0"
+                  title={row.address}
+                  aria-selected={row.pubkey === selectedRecent}
+                  onclick={() => {
+                    selectedRecent = row.pubkey;
+                    address = row.address;
+                  }}
+                  ondblclick={() => act(connect)}
+                  onkeydown={(e) =>
+                    onEnter(e, () => {
+                      selectedRecent = row.pubkey;
+                      address = row.address;
+                      act(connect);
+                    })}
                 >
-                  Cancel job
-                </button>{/if}
-            </article>{:else}<span>No jobs on this page.</span>{/each}
-        </div>
-        <nav>
-          <button
-            disabled={!offset}
-            onclick={() =>
-              act(async () => {
-                offset -= 50;
-                await listJobs();
-              })}
-          >
-            Previous jobs
-          </button>
-          <button
-            disabled={jobs.length < 50}
-            onclick={() =>
-              act(async () => {
-                offset += 50;
-                await listJobs();
-              })}
-          >
-            More jobs
-          </button>
-        </nav>
-      </section>
-    </div>
-    {#if me.owner}<div class="columns">
-        <section>
-          <h2>{editing ? 'Edit account' : 'Add account'}</h2>
-          <label>
-            Nostr account <input placeholder="npub or hex" disabled={editing} bind:value={target} />
-          </label>
-          <label>Jobs per UTC day <input type="number" min="0" max="10000" bind:value={limit} /></label>
-          <label><input type="checkbox" disabled={editing && target === user} bind:checked={enabled} /> Enabled</label>
-          {#each queues as queue}<label>
-              <input type="checkbox" value={queue} bind:group={grants} />
-              {queue}
-            </label>{/each}
-          <nav>
-            <button onclick={() => act(save)}>Save account</button>{#if editing}<button
-                onclick={() => edit()}
+                  <span class="ellipsis">{short(row.pubkey)}</span>
+                  <span class="ellipsis">{row.printer ?? ''}</span>
+                  <span class="meta ellipsis">{when(row.used)}</span>
+                </li>
+              {/each}
+            </ul>
+            <div class="row">
+              <button
+                disabled={!recent.some((row) => row.pubkey === selectedRecent)}
+                onclick={() => {
+                  keepRecent(forget(recent, selectedRecent));
+                  selectedRecent = '';
+                }}>Forget</button
               >
-                New account
-              </button>{/if}
-          </nav>
-        </section>
-        <section>
-          <h2>Users</h2>
-          {#each users as account}<article>
-              <span>{account.pubkey}</span>
-              <small>{account.owner ? 'Owner' : account.admin ? 'Admin' : 'User'} · {account.enabled ? 'enabled' : 'disabled'}</small>
-              <button onclick={() => edit(account)}>Edit</button>
-              {#if !account.owner}
-                <button onclick={() => act(async () => {
-                  await api.call('admin_users_set_role', { pubkey: account.pubkey, admin: !account.admin });
-                  await refresh();
-                })}>{account.admin ? 'Demote' : 'Promote to admin'}</button>
-                <button onclick={() => act(async () => {
-                  await api.call('admin_users_remove', { pubkey: account.pubkey });
-                  edit();
-                  await refresh();
-                })}>Remove user</button>
+            </div>
+          </fieldset>
+        {/if}
+      {:else}
+        <div class="layout" class:split={wide.current}>
+          {#if wide.current}{@render printPane()}{/if}
+          <div class="stack">
+            <div class="tabs">
+              <menu role="tablist">
+                {#each tabs as [id, label]}
+                  <button role="tab" aria-selected={shown === id} aria-controls="panel" onclick={() => (tab = id)}>
+                    {label}
+                  </button>
+                {/each}
+              </menu>
+              <div class="tools">
+                <button title="Refresh lists" onclick={() => act(refresh)}>
+                  <span aria-hidden="true">⟳</span><span class="label"> Refresh</span>
+                </button>
+                <button title="Disconnect" onclick={() => act(disconnect)}>
+                  <span aria-hidden="true">⏏</span><span class="label"> Disconnect</span>
+                </button>
+              </div>
+            </div>
+            <div role="tabpanel" id="panel">
+              {#if shown === 'print'}
+                {@render printPane()}
+              {:else if shown === 'jobs'}
+                {#if me.admin}
+                  <div class="row">
+                    <input
+                      id="all-jobs"
+                      type="checkbox"
+                      checked={all}
+                      onchange={() =>
+                        act(async () => {
+                          all = !all;
+                          offset = 0;
+                          selectedJob = '';
+                          await listJobs();
+                        })}
+                    />
+                    <label for="all-jobs">Show every user's jobs</label>
+                  </div>
+                {/if}
+                <ul class="list" role="listbox" aria-label="Print jobs">
+                  {#each jobs as row (row.id)}
+                    <li
+                      role="option"
+                      tabindex="0"
+                      aria-selected={row.id === selectedJob}
+                      onclick={() => (selectedJob = row.id)}
+                      onkeydown={(e) => onEnter(e, () => (selectedJob = row.id))}
+                    >
+                      <span class="ellipsis">{row.printer}</span>
+                      <span class="status">{row.status}</span>
+                      <span class="meta ellipsis">
+                        {when(row.created)}{#if all}&nbsp;· <span title={row.owner}>{short(row.owner)}</span>{/if}
+                      </span>
+                    </li>
+                  {:else}
+                    <li class="empty">No jobs on this page.</li>
+                  {/each}
+                </ul>
+                <div class="row">
+                  <button disabled={!job} onclick={() => job && act(() => inspect(job, false))}>Check status</button>
+                  <button
+                    disabled={!job || TERMINAL.includes(job.status)}
+                    onclick={() => job && act(() => inspect(job, true))}>Cancel job</button
+                  >
+                  <span class="grow"></span>
+                  <div class="pager">
+                    <button
+                      title="Previous page"
+                      aria-label="Previous page"
+                      disabled={!offset}
+                      onclick={() =>
+                        act(async () => {
+                          offset -= PAGE;
+                          await listJobs();
+                        })}>‹</button
+                    >
+                    <button
+                      title="Next page"
+                      aria-label="Next page"
+                      disabled={jobs.length < PAGE}
+                      onclick={() =>
+                        act(async () => {
+                          offset += PAGE;
+                          await listJobs();
+                        })}>›</button
+                    >
+                  </div>
+                </div>
+              {:else if shown === 'accounts'}
+                <ul class="list" role="listbox" aria-label="Accounts">
+                  {#each users as row (row.pubkey)}
+                    <li
+                      role="option"
+                      tabindex="0"
+                      aria-selected={row.pubkey === selectedUser}
+                      onclick={() => edit(row)}
+                      onkeydown={(e) => onEnter(e, () => edit(row))}
+                    >
+                      <span class="ellipsis" title={row.pubkey}>{short(row.pubkey)}{row.pubkey === user ? ' (you)' : ''}</span>
+                      <span>{row.owner ? 'Owner' : row.admin ? 'Admin' : 'User'}</span>
+                      <span class="meta ellipsis">
+                        {row.enabled ? 'Enabled' : 'Disabled'} · {row.daily_jobs}/day · {row.printers || 'no printers'}
+                      </span>
+                    </li>
+                  {:else}
+                    <li class="empty">No accounts on this page.</li>
+                  {/each}
+                </ul>
+                <div class="row">
+                  <button onclick={() => edit()}>New</button>
+                  <button disabled={!account || !!account.owner} onclick={() => account && act(() => setRole(account))}>
+                    {account?.admin ? 'Remove admin' : 'Make admin'}
+                  </button>
+                  <span class="grow"></span>
+                  <div class="pager">
+                    <button
+                      title="Previous page"
+                      aria-label="Previous page"
+                      disabled={!userOffset}
+                      onclick={() =>
+                        act(async () => {
+                          userOffset -= PAGE;
+                          await refresh();
+                        })}>‹</button
+                    >
+                    <button
+                      title="Next page"
+                      aria-label="Next page"
+                      disabled={users.length < PAGE}
+                      onclick={() =>
+                        act(async () => {
+                          userOffset += PAGE;
+                          await refresh();
+                        })}>›</button
+                    >
+                  </div>
+                </div>
+                <fieldset class="group">
+                  <legend>{editing ? 'Edit account' : 'Add account'}</legend>
+                  <div class="stack">
+                    <label for="target">Nostr account (npub or hex):</label>
+                    <input id="target" type="text" disabled={editing} bind:value={target} />
+                  </div>
+                  <div class="row">
+                    <label for="limit">Jobs per UTC day:</label>
+                    <input id="limit" type="number" min="0" max="10000" bind:value={limit} />
+                  </div>
+                  <div class="row">
+                    <input id="enabled" type="checkbox" disabled={!!account?.owner} bind:checked={enabled} />
+                    <label for="enabled">Enabled</label>
+                  </div>
+                  {#if queues.length}
+                    <div class="stack">
+                      <span>Printers:</span>
+                      {#each queues as queue, i}
+                        <div class="row">
+                          <input id="queue-{i}" type="checkbox" value={queue} bind:group={grants} />
+                          <label for="queue-{i}">{queue}</label>
+                        </div>
+                      {/each}
+                    </div>
+                  {/if}
+                  <div class="row">
+                    <button disabled={!target} onclick={() => act(save)}>{editing ? 'Save' : 'Add'}</button>
+                    {#if editing}<button onclick={() => edit()}>Cancel</button>{/if}
+                    {#if account && !account.owner}<button onclick={() => account && act(() => removeAccount(account))}>Remove user</button>{/if}
+                  </div>
+                </fieldset>
               {/if}
-            </article>{/each}
-          <nav>
-            <button
-              disabled={!userOffset}
-              onclick={() =>
-                act(async () => {
-                  userOffset -= 50;
-                  await refresh();
-                })}
-            >
-              Previous users
-            </button>
-            <button
-              disabled={users.length < 50}
-              onclick={() =>
-                act(async () => {
-                  userOffset += 50;
-                  await refresh();
-                })}
-            >
-              More users
-            </button>
-          </nav>
-        </section>
-      </div>{/if}
-  {/if}
-</fieldset>
-<output aria-live="polite">{message || (busy ? 'Working…' : '')}</output>
+            </div>
+          </div>
+        </div>
+      {/if}
+    </fieldset>
+  </div>
+  <div class="status-bar">
+    <p class="status-bar-field" aria-live="polite">{message || (busy ? 'Working…' : 'Ready')}</p>
+    <p class="status-bar-field">{me ? (me.owner ? 'Owner' : me.admin ? 'Admin' : 'User') : 'Not connected'}</p>
+    {#if me}<p class="status-bar-field">{printers.length} printer{printers.length === 1 ? '' : 's'}</p>{/if}
+  </div>
+</div>

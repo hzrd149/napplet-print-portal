@@ -1,0 +1,9 @@
+/*
+ * Windows XP (Luna). fonts.css and xp.css are generated from XP.css 0.2.6
+ * sources with the CSS custom properties kept; do not hand-edit them.
+ * See NOTICE.md for licenses.
+ */
+@import './fonts.css';
+@import './xp.css';
+@import './patch.css';
+@import './patch-xp.css';
