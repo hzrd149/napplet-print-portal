@@ -28,4 +28,6 @@ export interface Job {
   printer: string;
   status: string;
   created: number;
+  /** The job's checked `PrintOptions` as JSON; `{}` leaves every setting to the queue. */
+  options: string;
 }

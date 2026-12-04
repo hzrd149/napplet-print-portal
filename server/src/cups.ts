@@ -11,6 +11,15 @@ import {
   type IppOperationId,
   type IppResponse,
 } from '@pnosolutions/ipp-core';
+import {
+  LANDSCAPE,
+  mediaSize,
+  parsePageRanges,
+  PORTRAIT,
+  type Choice,
+  type PrintCapabilities,
+  type PrintOptions,
+} from '../../src/print-options.ts';
 import { PrintRejected, type Queue } from './portal.ts';
 
 // CUPS extension outside the codec's enum of standard IPP operations.
@@ -34,6 +43,7 @@ async function send(
   operation: IppOperationId | typeof GET_PRINTERS,
   attrs: IppAttribute[],
   data?: Buffer,
+  jobAttrs: IppAttribute[] = [],
 ) {
   const socketPath = process.env.CUPS_SOCKET ?? '/run/cups/cups.sock';
   if (!isAbsolute(socketPath)) throw Error('CUPS_SOCKET must be an absolute Unix socket path');
@@ -48,6 +58,7 @@ async function send(
           ...attrs,
         ],
       },
+      ...(jobAttrs.length ? [{ tag: IppTag.JobAttributes, attributes: jobAttrs }] : []),
     ],
     data,
   });
@@ -105,7 +116,13 @@ export async function listQueues(): Promise<string[] | null> {
   }
 }
 
-function queueRequest(printer: string, operation: IppOperationId, attrs: IppAttribute[], data?: Buffer) {
+function queueRequest(
+  printer: string,
+  operation: IppOperationId,
+  attrs: IppAttribute[],
+  data?: Buffer,
+  jobAttrs?: IppAttribute[],
+) {
   const path = '/printers/' + encodeURIComponent(printer);
   return send(
     path,
@@ -116,7 +133,90 @@ function queueRequest(printer: string, operation: IppOperationId, attrs: IppAttr
       ...attrs,
     ],
     data,
+    jobAttrs,
   );
+}
+
+const capabilityAttributes = [
+  'copies-supported',
+  'media-supported', 'media-default',
+  'sides-supported', 'sides-default',
+  'print-color-mode-supported', 'print-color-mode-default',
+  'orientation-requested-supported', 'orientation-requested-default',
+  'print-scaling-supported', 'print-scaling-default',
+  'number-up-supported', 'number-up-default',
+  'page-ranges-supported',
+  'media-bottom-margin-supported', 'media-left-margin-supported',
+  'media-right-margin-supported', 'media-top-margin-supported',
+];
+
+const list = (value: unknown) => (value === undefined ? [] : Array.isArray(value) ? value : [value]);
+
+/** The upper bound of a rangeOfInteger, which the codec hands back as 8 raw bytes. */
+function rangeMax(value: unknown) {
+  if (typeof value === 'number') return value;
+  if (value instanceof Uint8Array && value.length === 8)
+    return new DataView(value.buffer, value.byteOffset, 8).getInt32(4, false);
+  return 1;
+}
+
+/** The queue's printer attributes as the settings the portal offers. Exported for tests. */
+export function capabilitiesFrom(a: Record<string, unknown>): PrintCapabilities {
+  function choice<T>(name: string, keep: (v: unknown) => v is T): Choice<T> {
+    const supported = [...new Set(list(a[`${name}-supported`]).filter(keep))];
+    const own = a[`${name}-default`];
+    return { supported, default: keep(own) && supported.includes(own) ? own : null };
+  }
+  const keyword = (v: unknown): v is string => typeof v === 'string' && /^[a-z0-9._-]{1,64}$/.test(v);
+  // Integer lists only: a rangeOfInteger here (some drivers) would need expanding, and 1..16 says little.
+  const count = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 16;
+  const margins = ['bottom', 'left', 'right', 'top'].map((edge) => list(a[`media-${edge}-margin-supported`]));
+  return {
+    copies: Math.max(1, rangeMax(a['copies-supported'])),
+    // `custom_min_…`/`custom_max_…` bound custom sizes; they are not sizes to print on.
+    media: choice('media', (v): v is string => keyword(v) && !v.startsWith('custom_')),
+    sides: choice('sides', keyword),
+    color: choice('print-color-mode', keyword),
+    orientation: choice('orientation-requested', (v): v is number => v === PORTRAIT || v === LANDSCAPE),
+    scaling: choice('print-scaling', keyword),
+    numberUp: choice('number-up', count),
+    pageRanges: a['page-ranges-supported'] === true,
+    borderless: margins.every((m) => m.includes(0)),
+  };
+}
+
+function range(from: number, to: number) {
+  const bytes = new Uint8Array(8);
+  const view = new DataView(bytes.buffer);
+  view.setInt32(0, from, false);
+  view.setInt32(4, to, false);
+  return bytes;
+}
+
+/** Job template attributes for options already checked against the queue. */
+export function jobTemplate(options: PrintOptions): IppAttribute[] {
+  const out: IppAttribute[] = [];
+  if (options.copies) out.push(attr(IppTag.Integer, 'copies', options.copies));
+  const size = options.borderless && options.media ? mediaSize(options.media) : null;
+  if (size)
+    out.push(
+      attr(IppTag.BegCollection, 'media-col', {
+        'media-size': { 'x-dimension': size.x, 'y-dimension': size.y },
+        'media-bottom-margin': 0,
+        'media-left-margin': 0,
+        'media-right-margin': 0,
+        'media-top-margin': 0,
+      }),
+    );
+  else if (options.media) out.push(attr(IppTag.Keyword, 'media', options.media));
+  if (options.sides) out.push(attr(IppTag.Keyword, 'sides', options.sides));
+  if (options.color) out.push(attr(IppTag.Keyword, 'print-color-mode', options.color));
+  if (options.orientation) out.push(attr(IppTag.Enum, 'orientation-requested', options.orientation));
+  if (options.scaling) out.push(attr(IppTag.Keyword, 'print-scaling', options.scaling));
+  if (options.numberUp) out.push(attr(IppTag.Integer, 'number-up', options.numberUp));
+  if (options.pages)
+    out.push(attr(IppTag.RangeOfInteger, 'page-ranges', parsePageRanges(options.pages).map(([a, b]) => range(a, b))));
+  return out;
 }
 
 const jobAttributes = attr(IppTag.Keyword, 'requested-attributes', [
@@ -130,7 +230,7 @@ function jobsOnQueue(response: IppResponse, printer: string) {
 }
 
 export const cups: Queue = {
-  async submit(printer, title, document, format) {
+  async submit(printer, title, document, format, options = {}) {
     const result = await queueRequest(
       printer,
       IppOperation.PrintJob,
@@ -139,6 +239,7 @@ export const cups: Queue = {
         attr(IppTag.MimeMediaType, 'document-format', format),
       ],
       document,
+      jobTemplate(options),
     );
     if (result.statusCode >= 0x0400 && result.statusCode < 0x0600)
       throw new PrintRejected(`CUPS rejected the print job (IPP 0x${result.statusCode.toString(16)})`);
@@ -152,6 +253,12 @@ export const cups: Queue = {
     ]);
     const value = groups(result, IppTag.PrinterAttributes)[0]?.['document-format-supported'];
     return (Array.isArray(value) ? value : [value]).filter((v): v is string => typeof v === 'string');
+  },
+  async capabilities(printer) {
+    const result = await queueRequest(printer, IppOperation.GetPrinterAttributes, [
+      attr(IppTag.Keyword, 'requested-attributes', capabilityAttributes),
+    ]);
+    return capabilitiesFrom(groups(result, IppTag.PrinterAttributes)[0] ?? {});
   },
   async finished(printer) {
     const result = await queueRequest(printer, IppOperation.GetJobs, [

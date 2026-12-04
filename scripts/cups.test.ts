@@ -66,6 +66,14 @@ Allow all
     expect(await cups.inspect(title, 'smoke', null, true)).toBe('cancellation requested');
     expect(await cups.inspect(title, 'smoke', id, false)).toBe('cancelled');
     expect((await cups.finished('smoke')).get(title)).toEqual({ id, status: 'cancelled' });
+    // Every job template attribute, the media-col collection and page-ranges included, must encode
+    // well enough that CUPS accepts it rather than answering client-error-bad-request.
+    const withOptions = await cups.submit('smoke', crypto.randomUUID(), pdf, 'application/pdf', {
+      copies: 2, sides: 'two-sided-long-edge', color: 'monochrome', orientation: 4,
+      scaling: 'fit', numberUp: 2, pages: '1-2,4', media: 'iso_a4_210x297mm', borderless: true,
+    });
+    expect(withOptions).toBeGreaterThan(id);
+    expect((await cups.capabilities('smoke')).copies).toBeGreaterThanOrEqual(1);
   } finally {
     if (original === undefined) delete process.env.CUPS_SOCKET;
     else process.env.CUPS_SOCKET = original;

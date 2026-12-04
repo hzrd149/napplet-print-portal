@@ -133,6 +133,56 @@ progress {
   white-space: nowrap;
 }
 
+/* --- Print settings --- */
+
+/* A bare fieldset so the settings disable as one, without a second frame
+ * inside the Print group. Label and control share a row from compact up. */
+fieldset.options {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.option-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+  min-width: 0;
+}
+
+.option-grid > .span {
+  grid-column: 1 / -1;
+}
+
+.option-error {
+  color: #a33;
+  font-size: var(--font-size-small);
+}
+
+@container (min-width: 300px) {
+  .option-grid {
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
+  .option-grid .option-error {
+    grid-column: 2;
+  }
+}
+
+/* Two label/control pairs per row once there is room for both. */
+@container (min-width: 720px) {
+  .option-grid {
+    grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr);
+  }
+  .option-grid .option-error {
+    grid-column: 2 / -1;
+  }
+}
+
 /* --- Layout --- */
 
 /* The runtime draws the frame and title; we keep XP's surface and status bar.

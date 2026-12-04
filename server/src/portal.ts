@@ -2,14 +2,16 @@ import { Database } from 'bun:sqlite';
 import { createHash } from 'node:crypto';
 import { CHUNK_BYTES, MAX_BYTES, TERMINAL_JOB_STATUSES, type Account, type Job } from '../../src/protocol.ts';
 import { FORMATS, PDF, sniffFormat } from '../../src/formats.ts';
+import { checkOptions, type PrintCapabilities, type PrintOptions } from '../../src/print-options.ts';
 
 /** A definitive negative Print-Job response from CUPS. */
 export class PrintRejected extends Error {}
 
 export interface Queue {
-  submit(printer: string, title: string, document: Buffer, format: string): Promise<number>;
+  submit(printer: string, title: string, document: Buffer, format: string, options?: PrintOptions): Promise<number>;
   /** The queue's `document-format-supported` MIME types. */
   formats(printer: string): Promise<string[]>;
+  capabilities(printer: string): Promise<PrintCapabilities>;
   inspect(title: string, printer: string, cupsId: number | null, cancel: boolean): Promise<string>;
   finished(printer: string): Promise<Map<string, { id: number; status: string }>>;
 }
@@ -25,6 +27,8 @@ interface Upload {
   digest: string;
 }
 export class Portal {
+  /** Queue capabilities change only when the operator reconfigures CUPS. */
+  private capabilityCache = new Map<string, { value: Promise<PrintCapabilities>; expires: number }>();
   constructor(
     readonly db: Database,
     readonly queues: string[],
@@ -41,6 +45,18 @@ export class Portal {
       CREATE TABLE IF NOT EXISTS chunks(upload TEXT REFERENCES uploads(id) ON DELETE CASCADE, pos INTEGER, data BLOB, PRIMARY KEY(upload,pos));
       CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,owner TEXT,printer TEXT,status TEXT,created INTEGER,cups_id INTEGER);
       CREATE TABLE IF NOT EXISTS audit(actor TEXT,action TEXT,target TEXT,detail TEXT,created INTEGER);`);
+    if (!db.query<{ name: string }, []>('PRAGMA table_info(jobs)').all().some((c) => c.name === 'options'))
+      db.exec("ALTER TABLE jobs ADD COLUMN options TEXT NOT NULL DEFAULT '{}'");
+  }
+  /** What `printer` supports, cached for a minute; a failed lookup is not cached. */
+  capabilities(printer: string) {
+    const now = Date.now();
+    const hit = this.capabilityCache.get(printer);
+    if (hit && hit.expires > now) return hit.value;
+    const value = this.cups.capabilities(printer);
+    this.capabilityCache.set(printer, { value, expires: now + 60_000 });
+    value.catch(() => this.capabilityCache.delete(printer));
+    return value;
   }
   bootstrap(pubkey: string) {
     this.db
@@ -237,12 +253,19 @@ export class Portal {
     if (prior && (prior.owner !== owner || prior.printer !== printer)) throw Error('Job conflict');
     return prior;
   }
-  async submit(owner: string, id: string, printer: string) {
+  async submit(owner: string, id: string, printer: string, requested: PrintOptions = {}) {
     const user = this.user(owner);
     const prior = this.existing(owner, id, printer);
     if (prior) return prior;
     if (!this.queues.includes(printer) || !user.printers.split(',').includes(printer))
       throw Error('Printer access denied');
+    let options: PrintOptions = {};
+    if (Object.keys(requested).length) {
+      const caps = await this.capabilities(printer).catch(() => {
+        throw Error('Printer settings are unavailable; try again');
+      });
+      options = checkOptions(requested, caps);
+    }
     const upload = this.upload(owner, id);
     const chunks = this.db
       .query<{ data: Uint8Array }, [string]>('SELECT data FROM chunks WHERE upload=? ORDER BY pos')
@@ -258,7 +281,14 @@ export class Portal {
         // A concurrent retry may have committed the job while the formats were checked.
         if (this.existing(owner, id, printer)) return false;
         if (this.jobsToday(owner) >= user.daily_jobs) throw Error('Daily job quota reached');
-        this.db.run('INSERT INTO jobs VALUES(?,?,?,?,?,NULL)', [id, owner, printer, 'unknown', Date.now()]);
+        this.db.run('INSERT INTO jobs(id,owner,printer,status,created,cups_id,options) VALUES(?,?,?,?,?,NULL,?)', [
+          id,
+          owner,
+          printer,
+          'unknown',
+          Date.now(),
+          JSON.stringify(options),
+        ]);
         this.db.run('DELETE FROM uploads WHERE id=?', [id]);
         return true;
       })
@@ -266,7 +296,7 @@ export class Portal {
     if (!created) return this.job(id)!;
     // Commit before crossing the physical side-effect boundary. Never resubmit an uncertain handoff.
     try {
-      const cupsId = await this.cups.submit(printer, id, document, format);
+      const cupsId = await this.cups.submit(printer, id, document, format, options);
       this.db.run("UPDATE jobs SET status=CASE WHEN status='unknown' THEN 'accepted' ELSE status END,cups_id=? WHERE id=?", [cupsId, id]);
     } catch (error) {
       if (error instanceof PrintRejected) {

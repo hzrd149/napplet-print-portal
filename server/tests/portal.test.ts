@@ -7,15 +7,30 @@ import { generateSecretKey, getPublicKey, finalizeEvent } from 'nostr-tools/pure
 import { Portal, PrintRejected } from '../src/portal.ts';
 import { makeServer } from '../src/cvm.ts';
 import { PROOF_KIND } from '../../src/protocol.ts';
+import { NO_CAPABILITIES, type PrintCapabilities, type PrintOptions } from '../../src/print-options.ts';
+
+const office: PrintCapabilities = {
+  ...NO_CAPABILITIES,
+  copies: 9999,
+  media: { supported: ['iso_a4_210x297mm', 'na_letter_8.5x11in'], default: 'na_letter_8.5x11in' },
+  sides: { supported: ['one-sided', 'two-sided-long-edge'], default: 'one-sided' },
+  pageRanges: true,
+};
 
 test('two accounts: provision, authenticate, upload, retry, cancel and revoke', async () => {
   const db = new Database(':memory:');
   let printed = 0;
   const handed: string[] = [];
+  let sent: PrintOptions | undefined;
   let finished = new Map<string, { id: number; status: string }>();
   const portal = new Portal(db, ['office'], {
-    submit: async (_printer, _title, _document, format) => (handed.push(format), ++printed),
+    submit: async (_printer, _title, _document, format, options) => {
+      handed.push(format);
+      sent = options;
+      return ++printed;
+    },
     formats: async () => ['application/octet-stream', 'image/png', 'text/plain'],
+    capabilities: async () => office,
     inspect: async (_id, _printer, _cupsId, cancel) => (cancel ? 'cancellation requested' : 'queued'),
     finished: async () => finished,
   });
@@ -112,6 +127,7 @@ test('two accounts: provision, authenticate, upload, retry, cancel and revoke', 
     expect(await call(bobSession, 'printers_list')).toEqual({
       printers: ['office'],
       formats: { office: ['application/pdf', 'image/png', 'text/plain'] },
+      options: { office },
     });
     // Sniffed on the server: a JPEG is refused where CUPS lists none, before any quota is spent.
     const jpeg = await stage(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]));
@@ -120,10 +136,21 @@ test('two accounts: provision, authenticate, upload, retry, cancel and revoke', 
       'cannot print this file type',
     );
     const job = await stage(Buffer.from('Hello\r\n\fprinter\n'));
-    await call(bobSession, 'jobs_submit', job);
-    await call(bobSession, 'jobs_submit', job);
+    // Settings the queue does not list are refused before any quota is spent too.
+    await expect(call(bobSession, 'jobs_submit', { ...job, options: { media: 'iso_a3_297x420mm' } })).rejects.toThrow(
+      'does not support',
+    );
+    await expect(call(bobSession, 'jobs_submit', { ...job, options: { copies: 11 } })).rejects.toThrow('between 1 and 10');
+    await expect(call(bobSession, 'jobs_submit', { ...job, options: { staple: true } })).rejects.toThrow();
+    expect(printed).toBe(0);
+    const options = { copies: 2, sides: 'two-sided-long-edge', pages: '3, 1-2' };
+    await call(bobSession, 'jobs_submit', { ...job, options });
+    await call(bobSession, 'jobs_submit', { ...job, options });
     expect(printed).toBe(1);
     expect(handed).toEqual(['text/plain']);
+    const stored = { copies: 2, sides: 'two-sided-long-edge', pages: '1-2,3' };
+    expect(sent).toEqual(stored);
+    expect(JSON.parse(portal.job(job.id)!.options)).toEqual(stored);
     await expect(call(bobSession, 'jobs_submit', await stage())).rejects.toThrow('quota');
     await expect(call(aliceSession, 'jobs_get', { id: job.id })).rejects.toThrow('unavailable');
     expect((await call(aliceSession, 'admin_jobs_cancel', { id: job.id })).status).toBe(
@@ -168,6 +195,7 @@ test('a confirmed rejection frees quota; an uncertain handoff remains idempotent
     },
     inspect: async () => 'unknown',
     formats: async () => { throw Error('Scheduler unavailable'); },
+    capabilities: async () => NO_CAPABILITIES,
     finished: async () => { throw Error('Scheduler unavailable'); },
   });
   const user = getPublicKey(generateSecretKey());

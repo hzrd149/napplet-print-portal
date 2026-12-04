@@ -95,8 +95,13 @@ export function makeServer(portal: Portal, serverKey: string) {
   });
   tool('printers_list', {}, 'user', async (_, actor) => {
     const printers = portal.queues.filter((q) => portal.user(actor).printers.split(',').includes(q));
-    const formats = await Promise.all(printers.map((p) => portal.formats(p)));
-    return { printers, formats: Object.fromEntries(printers.map((p, i) => [p, formats[i]])) };
+    // A queue CUPS cannot describe right now is still listed; it just offers no settings.
+    const [formats, options] = await Promise.all([
+      Promise.all(printers.map((p) => portal.formats(p))),
+      Promise.all(printers.map((p) => portal.capabilities(p).catch(() => null))),
+    ]);
+    const byQueue = <T>(values: T[]) => Object.fromEntries(printers.map((p, i) => [p, values[i]]));
+    return { printers, formats: byQueue(formats), options: byQueue(options) };
   });
   tool('uploads_begin', { id, size: z.number().int().min(1).max(MAX_BYTES), digest: key }, 'user', (a, u) =>
     portal.begin(u, a.id, a.size, a.digest),
@@ -110,8 +115,22 @@ export function makeServer(portal: Portal, serverKey: string) {
       return {};
     },
   );
-  tool('jobs_submit', { id, printer: z.string().max(128) }, 'user', (a, u) =>
-    portal.submit(u, a.id, a.printer),
+  const keyword = z.string().max(64);
+  const options = z
+    .object({
+      copies: z.number().int().optional(),
+      media: keyword.optional(),
+      sides: keyword.optional(),
+      color: keyword.optional(),
+      orientation: z.number().int().optional(),
+      scaling: keyword.optional(),
+      numberUp: z.number().int().optional(),
+      pages: z.string().max(200).optional(),
+      borderless: z.boolean().optional(),
+    })
+    .strict();
+  tool('jobs_submit', { id, printer: z.string().max(128), options: options.optional() }, 'user', (a, u) =>
+    portal.submit(u, a.id, a.printer, a.options),
   );
   const paging = { offset: z.number().int().nonnegative().default(0) };
   for (const admin of [false, true]) {

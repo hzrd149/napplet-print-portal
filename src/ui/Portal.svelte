@@ -4,6 +4,8 @@
   import ProgressDialog from './ProgressDialog.svelte';
   import Preview from './Preview.svelte';
   import { describe, PDF } from '../formats.js';
+  import PrintOptions from './PrintOptions.svelte';
+  import { defaultOptions, describeOptions, parsePageRanges, type PrintCapabilities, type PrintOptions as JobOptions } from '../print-options.js';
   import { runtimeHasDomain } from '../domain-availability.js';
   import { parsePubkey, parseServerAddress } from '../address.js';
   import { forget, remember, type RecentServer } from '../recent.js';
@@ -39,6 +41,33 @@
   let file = $state.raw<PickedFile>();
   const accepted = $derived(formats[printer] ?? [PDF]);
   const unsupported = $derived(!!file && !accepted.includes(file.format.mime));
+  // Per-queue settings from printers_list (null when CUPS could not describe
+  // the queue), and this job's choices, reset to a queue's defaults on switch.
+  let capabilities = $state.raw<Record<string, PrintCapabilities | null>>({}),
+    jobOptions = $state.raw<JobOptions>({}),
+    optionsFor = '';
+  const caps = $derived(capabilities[printer] ?? null);
+  $effect(() => {
+    if (printer === optionsFor && caps) return;
+    optionsFor = printer;
+    jobOptions = caps ? defaultOptions(caps) : {};
+  });
+  /** A job's non-default settings as one line; rows from before settings have none. */
+  function settingsOf(job: Job) {
+    try {
+      return describeOptions(JSON.parse(job.options ?? '{}'));
+    } catch {
+      return '';
+    }
+  }
+  const pagesInvalid = $derived.by(() => {
+    try {
+      if (jobOptions.pages?.trim()) parsePageRanges(jobOptions.pages);
+      return false;
+    } catch {
+      return true;
+    }
+  });
   // Browse uses the shell's NAP-FS picker, and falls back for good to a plain
   // file input when fs is absent or its picker fails (some shells inject fs
   // but answer pickFile with `unsupported`).
@@ -144,9 +173,14 @@
     if (!stats.some((row) => row.name === selectedPrinter)) selectedPrinter = stats[0]?.name ?? '';
   }
   async function refresh(account = me) {
-    const list = await api.call<{ printers: string[]; formats?: Record<string, string[]> }>('printers_list');
+    const list = await api.call<{
+      printers: string[];
+      formats?: Record<string, string[]>;
+      options?: Record<string, PrintCapabilities | null>;
+    }>('printers_list');
     printers = list.printers;
     formats = list.formats ?? {};
+    capabilities = list.options ?? {};
     if (!printers.includes(printer)) printer = printers[0] ?? '';
     await listJobs();
     if (account?.admin) await listPrinters();
@@ -192,6 +226,9 @@
     printers = [];
     printer = '';
     formats = {};
+    capabilities = {};
+    jobOptions = {};
+    optionsFor = '';
     jobs = [];
     users = [];
     queues = [];
@@ -230,7 +267,7 @@
       attempted = true;
     }
     message = 'Sending to printer…';
-    const job = await api.call<Job>('jobs_submit', { id, printer });
+    const job = await api.call<Job>('jobs_submit', { id, printer, options: jobOptions });
     keepRecent(remember(recent, address, Date.now(), printer));
     file = undefined;
     attempted = false;
@@ -348,9 +385,10 @@
       {:else}
         <p class="dim">Accepts {describe(accepted)}, up to 2 MiB.</p>
       {/if}
+      {#if caps}<PrintOptions {caps} bind:options={jobOptions} disabled={attempted} />{/if}
       {#if progress !== undefined}<progress max="1" value={progress}></progress>{/if}
       <div class="row">
-        <button disabled={!file || !printer || unsupported} onclick={() => act(print)}>
+        <button disabled={!file || !printer || unsupported || pagesInvalid} onclick={() => act(print)}>
           {attempted ? 'Retry same job' : 'Print'}
         </button>
       </div>
@@ -486,7 +524,9 @@
                       <span class="ellipsis">{row.printer}</span>
                       <span class="status">{row.status}</span>
                       <span class="meta ellipsis">
-                        {when(row.created)}{#if all}&nbsp;· <span title={npub(row.owner)}>{label(row.owner)}</span>{/if}
+                        {when(row.created)}{#if settingsOf(row)}&nbsp;· {settingsOf(row)}{/if}{#if all}&nbsp;· <span
+                            title={npub(row.owner)}>{label(row.owner)}</span
+                          >{/if}
                       </span>
                     </li>
                   {:else}
