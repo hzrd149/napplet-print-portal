@@ -21,6 +21,8 @@ export function makeServer(portal: Portal, serverKey: string) {
   const server = new McpServer({ name: 'napplet-print-portal', version: '0.1.0' });
   const sessions = new Map<string, { user: string; expires: number }>();
   const challenges = new Map<string, { nonce: string; expires: number }>();
+  const active = new Set<Promise<object>>();
+  let draining = false;
   function tool<S extends z.ZodRawShape>(
     name: string,
     shape: S,
@@ -32,6 +34,7 @@ export function makeServer(portal: Portal, serverKey: string) {
       extra: { _meta?: Record<string, unknown> },
     ) => {
       try {
+        if (draining) throw Error('Print server is shutting down');
         const session = key.parse(extra._meta?.clientPubkey);
         let actor = session;
         if (access !== 'public') {
@@ -42,8 +45,14 @@ export function makeServer(portal: Portal, serverKey: string) {
           if (access === 'admin' && !account.admin) throw Error('Administrator required');
           if (access === 'owner' && !account.owner) throw Error('Server owner required');
         }
-        const data = await run(args, actor);
-        return { content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data };
+        const task = Promise.resolve(run(args, actor));
+        active.add(task);
+        try {
+          const data = await task;
+          return { content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data };
+        } finally {
+          active.delete(task);
+        }
       } catch (error) {
         return {
           isError: true,
@@ -177,5 +186,10 @@ export function makeServer(portal: Portal, serverKey: string) {
     for (const [session, binding] of sessions) if (binding.user === pubkey) sessions.delete(session);
     return {};
   });
-  return server;
+  return Object.assign(server, {
+    async drain() {
+      draining = true;
+      await Promise.allSettled(active);
+    },
+  });
 }

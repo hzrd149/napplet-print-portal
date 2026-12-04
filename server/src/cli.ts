@@ -13,6 +13,7 @@ cli.action(() => { cli.showHelp(); })
   .action(async ({ printers }, owner) => {
     const { serve } = await import('./index.ts');
     await serve(printers ?? process.env.PRINTERS ?? '', owner ?? process.env.OWNER ?? process.env.FIRST_ADMIN);
+    process.exit(0);
   })
   .command('printers', 'List local CUPS queue names.')
   .action(async () => {

@@ -31,35 +31,53 @@ export async function serve(printers: string, owner?: string) {
   const { secret, pubkey } = loadServerKey();
   const server = makeServer(portal, pubkey);
   const pool = new ApplesauceRelayPool(RELAYS);
-  await server.connect(
-    new NostrServerTransport({
-      signer: new PrivateKeySigner(secret),
-      relayHandler: pool,
-      encryptionMode: EncryptionMode.REQUIRED,
+  const transport = new NostrServerTransport({
+    signer: new PrivateKeySigner(secret),
+    relayHandler: pool,
+    encryptionMode: EncryptionMode.REQUIRED,
       injectClientPubkey: true,
+      // Invite-only: no discovery events, profile metadata, or published relay list.
       isAnnouncedServer: false,
       publishRelayList: false,
-      relayListUrls: RELAYS,
       bootstrapRelayUrls: [],
-      maxSessions: 256,
-    }),
-  );
-  console.log('Print server:', serverAddress(pubkey));
-  const cleanup = setInterval(() => portal.expire(), 60_000);
-  let stopping = false;
-  async function stop() {
-    if (stopping) return;
-    stopping = true;
+    maxSessions: 256,
+  });
+  const stop = Promise.withResolvers<void>();
+  const onSignal = () => stop.resolve();
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
+  let cleanup: ReturnType<typeof setInterval> | undefined;
+  try {
+    const ready = server.connect(transport).then(() => true);
+    if (await Promise.race([ready, stop.promise])) {
+      console.log('Print server:', serverAddress(pubkey));
+      cleanup = setInterval(() => portal.expire(), 60_000);
+      await stop.promise;
+    }
+  } finally {
     clearInterval(cleanup);
-    await server.close();
-    await pool.disconnect();
-    db.close();
+    // Allow time for a CUPS lookup and cancel (up to 10s per request).
+    const deadline = setTimeout(() => {
+      console.error('Print server shutdown timed out');
+      process.exit(1);
+    }, 30_000);
+    try {
+      await server.drain();
+      await server.close(); // The Nostr transport disconnects its relay pool.
+    } catch (error) {
+      await pool.disconnect();
+      throw error;
+    } finally {
+      clearTimeout(deadline);
+      db.close();
+      process.off('SIGINT', onSignal);
+      process.off('SIGTERM', onSignal);
+    }
   }
-  process.on('SIGINT', stop);
-  process.on('SIGTERM', stop);
 }
 
 if (import.meta.main) {
   process.umask(0o077);
   await serve(process.env.PRINTERS ?? '', process.env.OWNER ?? process.env.FIRST_ADMIN);
+  process.exit(0);
 }
