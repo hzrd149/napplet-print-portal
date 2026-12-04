@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto';
 import { CHUNK_BYTES, MAX_BYTES, type Account, type Job } from '../../src/protocol.ts';
 
 export interface Queue {
-  submit(printer: string, title: string, pdf: Buffer): number;
-  inspect(title: string, printer: string, cupsId: number | null, cancel: boolean): string;
+  submit(printer: string, title: string, pdf: Buffer): Promise<number>;
+  inspect(title: string, printer: string, cupsId: number | null, cancel: boolean): Promise<string>;
 }
 
 interface StoredJob extends Job {
@@ -24,6 +24,10 @@ export class Portal {
     db.exec(`PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;
       CREATE TABLE IF NOT EXISTS users(pubkey TEXT PRIMARY KEY, admin INTEGER NOT NULL DEFAULT 0,
         enabled INTEGER NOT NULL DEFAULT 1, printers TEXT NOT NULL DEFAULT '', daily_jobs INTEGER NOT NULL DEFAULT 10);
+      CREATE TABLE IF NOT EXISTS server_owner(singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+        pubkey TEXT NOT NULL REFERENCES users(pubkey));
+      CREATE VIEW IF NOT EXISTS accounts AS SELECT users.*,
+        EXISTS(SELECT 1 FROM server_owner o WHERE o.pubkey=users.pubkey) AS owner FROM users;
       CREATE TABLE IF NOT EXISTS uploads(id TEXT PRIMARY KEY,owner TEXT,size INTEGER,digest TEXT,expires INTEGER);
       CREATE TABLE IF NOT EXISTS chunks(upload TEXT REFERENCES uploads(id) ON DELETE CASCADE, pos INTEGER, data BLOB, PRIMARY KEY(upload,pos));
       CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,owner TEXT,printer TEXT,status TEXT,created INTEGER,cups_id INTEGER);
@@ -32,13 +36,17 @@ export class Portal {
   bootstrap(pubkey: string) {
     this.db
       .transaction(() => {
+        if (this.db.query('SELECT 1 FROM server_owner').get()) return;
         if (!this.db.query('SELECT 1 FROM users LIMIT 1').get())
           this.db.run('INSERT INTO users(pubkey,admin) VALUES (?,1)', [pubkey]);
+        if (!this.db.query('SELECT 1 FROM users WHERE pubkey=? AND enabled=1 AND admin=1').get(pubkey))
+          throw Error('To upgrade this database, choose an existing enabled administrator as owner.');
+        this.db.run('INSERT INTO server_owner VALUES(1,?)', [pubkey]);
       })
       .immediate();
   }
   user(key: string) {
-    const user = this.db.query<Account, [string]>('SELECT * FROM users WHERE pubkey=?').get(key);
+    const user = this.db.query<Account, [string]>('SELECT * FROM accounts WHERE pubkey=?').get(key);
     if (!user?.enabled) throw Error('Account not enabled on this server');
     return user;
   }
@@ -58,7 +66,9 @@ export class Portal {
   ) {
     this.db
       .transaction(() => {
-        if (!this.user(actor).admin) throw Error('Administrator required');
+        if (!this.user(actor).owner) throw Error('Server owner required');
+        if (actor === key && (change.admin === false || change.enabled === false))
+          throw Error('The server owner must remain enabled and an administrator');
         if (change.create) this.db.run('INSERT INTO users(pubkey) VALUES(?)', [key]);
         const before = this.db.query<Account, [string]>('SELECT * FROM users WHERE pubkey=?').get(key);
         if (!before) throw Error('Unknown account');
@@ -70,8 +80,6 @@ export class Portal {
           change.daily_jobs ?? before.daily_jobs,
           key,
         ]);
-        if (!this.db.query('SELECT 1 FROM users WHERE enabled=1 AND admin=1').get())
-          throw Error('Last enabled admin');
         this.audit(actor, 'account', key, JSON.stringify({ before, change }));
       })
       .immediate();
@@ -129,7 +137,7 @@ export class Portal {
   job(id: string) {
     return this.db.query<StoredJob, [string]>('SELECT * FROM jobs WHERE id=?').get(id);
   }
-  submit(owner: string, id: string, printer: string) {
+  async submit(owner: string, id: string, printer: string) {
     const user = this.user(owner);
     const prior = this.job(id);
     if (prior) {
@@ -163,20 +171,20 @@ export class Portal {
       .immediate();
     // Commit before crossing the physical side-effect boundary. Never resubmit an uncertain handoff.
     try {
-      const cupsId = this.cups.submit(printer, id, pdf);
-      this.db.run("UPDATE jobs SET status='accepted',cups_id=? WHERE id=?", [cupsId, id]);
+      const cupsId = await this.cups.submit(printer, id, pdf);
+      this.db.run("UPDATE jobs SET status=CASE WHEN status='unknown' THEN 'accepted' ELSE status END,cups_id=? WHERE id=?", [cupsId, id]);
     } catch {
       /* A lost CUPS receipt does not mean nothing printed. */
     }
     return this.job(id)!;
   }
-  inspect(actor: string, id: string, all: boolean, cancel: boolean) {
+  async inspect(actor: string, id: string, all: boolean, cancel: boolean) {
     const user = this.user(actor);
     const job = this.job(id);
     if (!job || (all ? !user.admin : job.owner !== actor)) throw Error('Job unavailable');
     if (!['completed', 'cancelled', 'failed'].includes(job.status)) {
-      const status = this.cups.inspect(id, job.printer, job.cups_id, cancel);
-      this.db.run('UPDATE jobs SET status=? WHERE id=?', [status, id]);
+      const status = await this.cups.inspect(id, job.printer, job.cups_id, cancel);
+      this.db.run('UPDATE jobs SET status=? WHERE id=? AND status=?', [status, id, job.status]);
     }
     const result = this.job(id)!;
     if (cancel && all) this.audit(actor, 'cancel', id, result.status);

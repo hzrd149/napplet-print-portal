@@ -17,17 +17,15 @@ const queues = (process.env.PRINTERS ?? '')
   .map((q) => q.trim())
   .filter(Boolean);
 if (!queues.length) {
-  const found = listQueues();
+  const found = await listQueues();
   console.error('Set PRINTERS to a comma-separated list of local CUPS queue names.');
   if (!found) console.error('CUPS is not reachable; check `lpstat -p` and CUPS_SOCKET.');
-  else if (!found.queues.length) console.error('CUPS has no queues configured yet.');
+  else if (!found.length) console.error('CUPS has no queues configured yet.');
   else {
     console.error('Available queues:');
-    for (const q of found.queues) console.error('  ' + q);
-    console.error(`\nExample: PRINTERS=${found.queues[0]} pnpm dev:server`);
+    for (const q of found) console.error('  ' + q);
+    console.error(`\nExample: PRINTERS=${found[0]} pnpm dev:server`);
   }
-  if (found && !found.bridge)
-    console.error('Warning: python3-cups is not installed; printing will fail until it is.');
   process.exit(1);
 }
 if (queues.some((q) => !/^[\w.-]+$/.test(q))) throw Error('Invalid queue name in PRINTERS');

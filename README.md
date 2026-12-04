@@ -4,7 +4,7 @@ A Svelte 5 print napplet (`src/`) and a Bun/SQLite print service (`server/`), la
 
 ## Run a server
 
-On Linux install Bun, pnpm, CUPS and the distribution's Python CUPS bindings (`python3-cups` on Debian/Ubuntu). Configure a working CUPS queue first (`lpstat -p`). Run the service as an unprivileged account allowed to submit, inspect and cancel its own CUPS jobs. Set local CUPS sharing and document retention to match your privacy policy. This project does not change the system CUPS configuration.
+On Linux install Bun, pnpm and a local CUPS scheduler. Configure a working CUPS queue first (`lpstat -p`). Run the service as an unprivileged account allowed to submit, inspect and cancel its own CUPS jobs. Set local CUPS sharing and document retention to match your privacy policy. This project does not change the system CUPS configuration.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -26,7 +26,7 @@ Admins can inspect and cancel jobs under All jobs and manage grants, enabled sta
 ```sh
 pnpm verify
 pnpm test:conformance
-pnpm test:cups  # Linux, CUPS 2.x + python3-cups: creates its own paused null queue and Unix socket
+pnpm test:cups  # Linux, CUPS 2.x tools on PATH: creates its own paused null queue and Unix socket
 napplet deploy --dry-run --format current --no-zapstore
 ```
 

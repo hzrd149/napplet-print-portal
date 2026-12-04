@@ -12,8 +12,8 @@ test('two accounts: provision, authenticate, upload, retry, cancel and revoke', 
   const db = new Database(':memory:');
   let printed = 0;
   const portal = new Portal(db, ['office'], {
-    submit: () => ++printed,
-    inspect: (_id, _printer, _cupsId, cancel) => (cancel ? 'cancellation requested' : 'queued'),
+    submit: async () => ++printed,
+    inspect: async (_id, _printer, _cupsId, cancel) => (cancel ? 'cancellation requested' : 'queued'),
   });
   const alice = generateSecretKey(),
     bob = generateSecretKey(),

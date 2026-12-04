@@ -27,7 +27,7 @@ export function makeServer(portal: Portal, serverKey: string) {
     access: 'public' | 'user' | 'admin',
     run: (args: z.infer<z.ZodObject<S>>, actor: string) => object,
   ) {
-    server.registerTool(name, { inputSchema: shape }, ((
+    server.registerTool(name, { inputSchema: shape }, (async (
       args: z.infer<z.ZodObject<S>>,
       extra: { _meta?: Record<string, unknown> },
     ) => {
@@ -40,7 +40,7 @@ export function makeServer(portal: Portal, serverKey: string) {
           actor = binding.user;
           if (!portal.user(actor).admin && access === 'admin') throw Error('Administrator required');
         }
-        const data = run(args, actor);
+        const data = await run(args, actor);
         return { content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data };
       } catch (error) {
         return {

@@ -14,7 +14,7 @@
     "verify": "pnpm test:guidance && pnpm test:server && pnpm type-check && pnpm build",
     "test:guidance": "node --test tests/guidance.test.mjs",
     "test:server": "pnpm --filter @napplet-print-portal/server test",
-    "test:cups": "/usr/bin/python3 scripts/test-cups.py",
+    "test:cups": "bun test scripts/cups.test.ts",
     "test:conformance": "pnpm build && napplet-conformance ./dist",
     "test:conformance:ui": "napplet-conformance --ui . --exec \"vite build --watch\""
   },

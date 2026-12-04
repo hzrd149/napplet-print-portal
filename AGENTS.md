@@ -27,7 +27,7 @@ cd server && bun test tests/portal.test.ts -t "<test name substring>"
 node --test --test-name-pattern "<name>" tests/guidance.test.mjs
 ```
 
-Run the server: `FIRST_ADMIN=npub1... PRINTERS=office pnpm --filter @napplet-print-portal/server start`. Optional env vars: `RELAY` (comma-separated relay URLs), `DATA_DIR` (default `server/.data/`, which holds `portal.sqlite` and `server.key`), `PRINT_NSEC_FILE` (a read-only operator key that overrides the generated one), and `CUPS_SOCKET` (default `/run/cups/cups.sock`). The host needs `python3-cups`. Run one process per data directory.
+Run the server: `FIRST_ADMIN=npub1... PRINTERS=office pnpm --filter @napplet-print-portal/server start`. Optional env vars: `RELAY` (comma-separated relay URLs), `DATA_DIR` (default `server/.data/`, which holds `portal.sqlite` and `server.key`), `PRINT_NSEC_FILE` (a read-only operator key that overrides the generated one), and `CUPS_SOCKET` (default `/run/cups/cups.sock`). The host needs a local CUPS scheduler. Run one process per data directory.
 
 `type-check` runs `svelte-check --fail-on-warnings` on the napplet and `tsc` on the server, so Svelte warnings fail it.
 
@@ -39,7 +39,7 @@ Run the server: `FIRST_ADMIN=npub1... PRINTERS=office pnpm --filter @napplet-pri
 - `index.ts` wires everything together. It validates `PRINTERS` (the CUPS queue allowlist), opens SQLite, bootstraps `FIRST_ADMIN` only when `users` is empty, and connects `NostrServerTransport` with `EncryptionMode.REQUIRED` and `injectClientPubkey`. It runs `portal.expire()` every 60 s.
 - `cvm.ts` defines every MCP tool through one `tool(name, zodShape, access, run)` helper. `access` is `public`, `user` or `admin`. The CVM client pubkey (`_meta.clientPubkey`) is the *session* key. It is not the user. `auth_challenge` issues a nonce for that session. `login` checks a signed kind-21316 proof with tags `p`=server, `session`, `challenge` and `alt`="Print Portal login", then binds session→user for 1 hour. Sessions and challenges live **in memory**, so a restart signs everyone out. Tool errors are returned as `isError` text, never thrown.
 - `portal.ts` (`Portal`) holds all state and policy: the schema (`users`, `uploads`, `chunks`, `jobs`, `audit`), allowlist checks (`user()` throws unless the account exists and is enabled), admin edits with an audit row, and the "last enabled admin" invariant, which is checked inside the edit transaction. Admin rights and print rights are separate. `users.printers` is a comma-separated queue grant, so the bootstrap admin cannot print until they grant themselves a queue.
-- `cups.ts` / `cups_bridge.py` form the `Queue` adapter. Each operation spawns `/usr/bin/python3 -I cups_bridge.py` (10 s timeout), and the PDF travels on stdin. `listQueues()` (used to help at startup when `PRINTERS` is unset) falls back to `lpstat -e`. Tests swap in a fake `Queue`. `scripts/test-cups.py` is an integration smoke test against a private, throwaway `cupsd` with a paused null queue; it never touches the system CUPS.
+- `cups.ts` sends IPP over HTTP directly on the local Unix socket using a pure JS codec. It lists queues and submits PDFs without a subprocess. `scripts/cups.test.ts` exercises a private, throwaway `cupsd` with a paused null queue.
 
 **Print flow** (in the order the napplet calls the tools):
 1. `uploads_begin(id, size, sha256)`. The id is a client UUID. The call is idempotent and returns the chunk positions already stored, which lets an upload resume. Each user may have at most 3 pending uploads, and each expires after 15 minutes.
