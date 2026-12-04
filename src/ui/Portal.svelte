@@ -212,6 +212,12 @@
     const filter = all && jobPrinter ? { printer: jobPrinter } : {};
     jobs = (await api.call<{ jobs: Job[] }>(jobTool('list'), { offset, ...filter })).jobs;
   }
+  /** Switch tabs and reload what the tab shows: job states and queue counts change on the server. */
+  function openTab(id: typeof tab) {
+    tab = id;
+    const load = id === 'jobs' ? listJobs : id === 'printers' ? listPrinters : null;
+    if (load && !busy) load().catch((e) => (message = e instanceof Error ? e.message : String(e)));
+  }
   async function listPrinters() {
     const page = await api.call<{ printers: PrinterStats[]; users: PrinterAccess[] }>('admin_printers_list', {
       offset: accessOffset,
@@ -511,7 +517,7 @@
             <div class="tabs">
               <menu role="tablist">
                 {#each tabs as [id, name] (id)}
-                  <button role="tab" aria-selected={tab === id} aria-controls="panel" onclick={() => (tab = id)}>
+                  <button role="tab" aria-selected={tab === id} aria-controls="panel" onclick={() => openTab(id)}>
                     {name}
                   </button>
                 {/each}
