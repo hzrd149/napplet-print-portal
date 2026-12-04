@@ -4,6 +4,8 @@ import { runtimeHasDomain } from './domain-availability.js';
 import { parseRecent, type RecentServer } from './recent.js';
 import { CHUNK_BYTES, MAX_BYTES, PROOF_KIND, type Account } from './protocol.js';
 
+export type LoginStep = 'contact' | 'sign' | 'verify';
+
 export function client(address: string, user: string) {
   const server = parseServerAddress(address);
   let initialized = false;
@@ -19,9 +21,12 @@ export function client(address: string, user: string) {
     if (result.isError) throw Error(text ?? 'Print server rejected the request');
     return (result.structuredContent ?? JSON.parse(text ?? 'null')) as T;
   }
-  async function login() {
+  /** Sign in; `onStep` hears each phase (contact, sign, verify) as it starts. */
+  async function login(onStep?: (step: LoginStep) => void) {
+    onStep?.('contact');
     const c = await call<{ session: string; challenge: string; server: string }>('auth_challenge');
     if (c.server !== server.pubkey) throw Error('Unexpected server identity');
+    onStep?.('sign');
     const signed = await outbox.publish(
       {
         kind: PROOF_KIND,
@@ -37,6 +42,7 @@ export function client(address: string, user: string) {
       { toOutbox: false, relays: server.relays },
     );
     if (signed.event?.pubkey !== user) throw Error('Login needs a proof signed by the current account');
+    onStep?.('verify');
     return call<Account>('login', { proof: signed.event });
   }
   return { call, login };

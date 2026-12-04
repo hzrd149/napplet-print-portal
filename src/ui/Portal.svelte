@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
-  import { client, loadRecent, pickPdf, saveRecent } from '../api.js';
+  import { client, loadRecent, pickPdf, saveRecent, type LoginStep } from '../api.js';
+  import ProgressDialog from './ProgressDialog.svelte';
   import { parsePubkey, parseServerAddress } from '../address.js';
   import { forget, remember, type RecentServer } from '../recent.js';
   import { npub, shortKey as short } from '../names.js';
@@ -10,6 +11,13 @@
   let { user }: { user: string } = $props();
   const PAGE = 50;
   const TERMINAL = ['completed', 'cancelled', 'failed'];
+  const LOGIN_STEPS = [
+    { id: 'contact', label: 'Contact print server', detail: 'Contacting the print server over Nostr…' },
+    { id: 'sign', label: 'Sign login proof', detail: 'Signing the login proof. Approve it in your host app if asked.' },
+    { id: 'verify', label: 'Verify account', detail: 'Checking your account with the print server…' },
+    { id: 'load', label: 'Load printers and jobs', detail: 'Loading your printers and jobs…' },
+  ] as const;
+  const stepIndex = (id: LoginStep | 'load') => LOGIN_STEPS.findIndex((s) => s.id === id);
   // Wide frames keep the print pane beside the lists (matches the CSS split tier).
   const wide = new MediaQuery('min-width: 772px');
   let address = $state(import.meta.env.VITE_PRINT_SERVER ?? '');
@@ -19,6 +27,8 @@
     selectedRecent = $state('');
   let api: ReturnType<typeof client>;
   let me = $state.raw<Account>();
+  // The sign-in dialog: open while connecting, and kept open to show a failure.
+  let signIn = $state.raw<{ step: number; error?: string }>();
   let busy = $state(false),
     message = $state('');
   let progress = $state<number>();
@@ -105,12 +115,21 @@
     }
   }
   async function connect() {
-    api = client(address, user);
-    me = await api.login();
-    // Prefer the queue last used on this server; refresh() keeps it if still granted.
-    const { pubkey } = parseServerAddress(address);
-    printer = recent.find((row) => row.pubkey === pubkey)?.printer ?? '';
-    await refresh();
+    signIn = { step: 0 };
+    try {
+      api = client(address, user);
+      const account = await api.login((step) => (signIn = { step: stepIndex(step) }));
+      signIn = { step: stepIndex('load') };
+      // Prefer the queue last used on this server; refresh() keeps it if still granted.
+      const { pubkey } = parseServerAddress(address);
+      printer = recent.find((row) => row.pubkey === pubkey)?.printer ?? '';
+      me = account;
+      await refresh();
+    } catch (e) {
+      signIn = { step: signIn?.step ?? 0, error: e instanceof Error ? e.message : String(e) };
+      throw e;
+    }
+    signIn = undefined;
     keepRecent(remember(recent, address, Date.now()));
     message = 'Signed in';
   }
@@ -477,6 +496,15 @@
       {/if}
     </fieldset>
   </div>
+  {#if signIn}
+    <ProgressDialog
+      title={signIn.error ? "Couldn't sign in" : "Signing in"}
+      steps={[...LOGIN_STEPS]}
+      step={signIn.step}
+      error={signIn.error}
+      onclose={() => (signIn = undefined)}
+    />
+  {/if}
   <div class="status-bar">
     <p class="status-bar-field" aria-live="polite">{message || (busy ? 'Working…' : 'Ready')}</p>
     <p class="status-bar-field">{me ? (me.owner ? 'Owner' : me.admin ? 'Admin' : 'User') : 'Not connected'}</p>

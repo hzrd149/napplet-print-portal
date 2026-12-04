@@ -306,6 +306,68 @@ fieldset.group {
   padding-inline: var(--space-2);
 }
 
+/* --- Modal progress dialog (native <dialog>, XP chrome) --- */
+
+dialog.progress-dialog {
+  box-sizing: border-box;
+  /* A steady width while the step text changes. Only a frame narrower than
+   * the minimum shrinks it, and then it keeps an 8px margin each side. */
+  width: clamp(320px, 50vw, 420px);
+  min-width: min(320px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  margin: auto;
+  padding: 0 0 3px;
+  border: 0;
+  overflow: auto;
+  font-size: var(--font-size);
+  color: var(--xp-text);
+  background: var(--surface);
+}
+
+dialog.progress-dialog::backdrop {
+  background: rgb(0 0 0 / 0.3);
+}
+
+dialog.progress-dialog .window-body {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-3) var(--space-3) var(--space-2);
+}
+
+dialog.progress-dialog .xp-dialog-buttons {
+  margin-top: 0;
+}
+
+dialog.progress-dialog .xp-dialog-buttons button {
+  min-width: 80px;
+}
+
+.steps {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-small);
+  color: var(--xp-text-dim);
+}
+
+.steps .mark {
+  display: inline-block;
+  width: 1.4em;
+}
+
+.steps .done .mark {
+  color: #2ea02f;
+}
+
+.steps .current {
+  color: var(--xp-text);
+  font-weight: bold;
+}
+
 /* --- Status bar --- */
 
 .status-bar {
@@ -368,6 +430,9 @@ fieldset.group {
     padding-inline: 6px;
   }
   .status-bar .status-bar-field:not(:first-child) {
+    display: none;
+  }
+  .steps {
     display: none;
   }
 }
