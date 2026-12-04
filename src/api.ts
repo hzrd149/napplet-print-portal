@@ -1,5 +1,7 @@
-import { cvm, fs, identity, outbox } from '@napplet/sdk';
+import { cvm, fs, identity, outbox, storage } from '@napplet/sdk';
 import { parseServerAddress } from './address.js';
+import { runtimeHasDomain } from './domain-availability.js';
+import { parseRecent, type RecentServer } from './recent.js';
 import { CHUNK_BYTES, MAX_BYTES, PROOF_KIND, type Account } from './protocol.js';
 
 export function client(address: string, user: string) {
@@ -59,4 +61,26 @@ export async function pickPdf() {
   const hash = await crypto.subtle.digest('SHA-256', bytes);
   const digest = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
   return { id: crypto.randomUUID(), name: entry.name, bytes, digest };
+}
+
+// Recent servers live in optional NAP-STORAGE, one list per shell user. Storage
+// failures are ignored: remembering servers must never block printing.
+const recentKey = (user: string) => `recent-servers:${user}`;
+
+export async function loadRecent(user: string): Promise<RecentServer[]> {
+  if (!runtimeHasDomain('storage')) return [];
+  try {
+    return parseRecent(await storage.getItem(recentKey(user)));
+  } catch {
+    return [];
+  }
+}
+
+export async function saveRecent(user: string, list: RecentServer[]) {
+  if (!runtimeHasDomain('storage')) return;
+  try {
+    await storage.setItem(recentKey(user), JSON.stringify(list));
+  } catch {
+    // Not fatal.
+  }
 }
