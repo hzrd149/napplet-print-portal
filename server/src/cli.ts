@@ -4,7 +4,7 @@ import { loadServerKey, resolveRelays, serverAddress } from './keys.ts';
 
 process.umask(0o077);
 const cli = new Command()
-  .name('bun run print-server')
+  .name('bun run cli')
   .description('Run and inspect the private print server.');
 
 function cvmCommand() {

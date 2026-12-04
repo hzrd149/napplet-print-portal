@@ -8,19 +8,19 @@ On Linux install Bun 1.4.5 and a local CUPS scheduler. Configure a working CUPS 
 
 ```sh
 bun install --frozen-lockfile
-bun run print-server printers
-bun run print-server serve npub1... --printers office
+bun run cli printers
+bun run cli serve npub1... --printers office
 ```
 
-Replace the placeholders with your own Nostr public key and configured queue name(s). `bun run print-server --help` lists the commands; `pubkey` prints the server address. For watch mode, use `PRINTERS=office bun run dev:server npub1...`. The positional key takes precedence over `OWNER` and the legacy `FIRST_ADMIN`. Ownership is recorded once per database. On the first start after upgrading an existing database, supply an existing enabled administrator as owner. Later starts need no owner argument, and supplying a different key does not transfer ownership. `PRINTERS` is a comma-separated allowlist. `RELAY` optionally selects comma-separated relay URLs; `DATA_DIR` sets the private database/key directory (default `server/.data/`). `PRINT_NSEC_FILE` optionally supplies the server key from a protected file; `CUPS_SOCKET` defaults to `/run/cups/cups.sock`. Run one process per data directory. Back up the database and key securely when stopped. Do not expose CUPS to the internet.
+Replace the placeholders with your own Nostr public key and configured queue name(s). `bun run cli --help` lists the commands; `pubkey` prints the server address. For watch mode, use `PRINTERS=office bun run dev:server npub1...`. The positional key takes precedence over `OWNER` and the legacy `FIRST_ADMIN`. Ownership is recorded once per database. On the first start after upgrading an existing database, supply an existing enabled administrator as owner. Later starts need no owner argument, and supplying a different key does not transfer ownership. `PRINTERS` is a comma-separated allowlist. `RELAY` optionally selects comma-separated relay URLs; `DATA_DIR` sets the private database/key directory (default `server/.data/`). `PRINT_NSEC_FILE` optionally supplies the server key from a protected file; `CUPS_SOCKET` defaults to `/run/cups/cups.sock`. Run one process per data directory. Back up the database and key securely when stopped. Do not expose CUPS to the internet.
 
 ### CVM signing key and relays
 
 Pass the same options to `serve` and `pubkey` to run the service and print its invitation address:
 
 ```sh
-bun run print-server serve npub1... --printers office --key-file /run/secrets/print.nsec --relays wss://relay.example.org
-bun run print-server pubkey --key-file /run/secrets/print.nsec --relays wss://relay.example.org
+bun run cli serve npub1... --printers office --key-file /run/secrets/print.nsec --relays wss://relay.example.org
+bun run cli pubkey --key-file /run/secrets/print.nsec --relays wss://relay.example.org
 ```
 
 `--key-file` reads an nsec or hex secret without modifying the file. `--cvm-key` accepts the secret directly, but puts it in the command line. Either overrides `PRINT_NSEC_FILE`; `--relays` takes a comma-separated list and overrides `RELAY`. These options apply to that invocation. The signing key identifies the service; the positional owner key identifies the person who manages access.

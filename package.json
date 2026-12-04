@@ -8,7 +8,7 @@
   "trustedDependencies": ["esbuild"],
   "scripts": {
     "dev": "bun scripts/dev.mjs",
-    "print-server": "bun run --cwd server cli",
+    "cli": "bun run --cwd server cli",
     "dev:server": "bun run --cwd server dev",
     "dev:vite": "bun run --bun vite --host 127.0.0.1",
     "build": "bun run --bun vite build",

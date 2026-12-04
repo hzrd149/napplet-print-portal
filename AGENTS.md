@@ -20,14 +20,14 @@ bun run dev:server              # server with bun --watch (needs PRINTERS; pass 
 bun run verify                  # test:guidance + test:server + type-check + build
 bun run test:conformance        # build, then run napplet-conformance on dist/ (real Chromium)
 bun run test:conformance:ui     # same, with a live runtime UI
-bun run print-server pubkey   # print the server nprofile
+bun run cli pubkey   # print the server nprofile
 
 # Single tests
 cd server && bun test tests/portal.test.ts -t "<test name substring>"
 bun test --test-name-pattern "<name>" tests/guidance.test.mjs
 ```
 
-Run the server: `FIRST_ADMIN=npub1... PRINTERS=office bun run print-server serve`. Optional env vars: `RELAY` (comma-separated relay URLs), `DATA_DIR` (default `server/.data/`, which holds `portal.sqlite` and `server.key`), `PRINT_NSEC_FILE` (a read-only operator key that overrides the generated one), and `CUPS_SOCKET` (default `/run/cups/cups.sock`). The host needs a local CUPS scheduler. Run one process per data directory.
+Run the server: `FIRST_ADMIN=npub1... PRINTERS=office bun run cli serve`. Optional env vars: `RELAY` (comma-separated relay URLs), `DATA_DIR` (default `server/.data/`, which holds `portal.sqlite` and `server.key`), `PRINT_NSEC_FILE` (a read-only operator key that overrides the generated one), and `CUPS_SOCKET` (default `/run/cups/cups.sock`). The host needs a local CUPS scheduler. Run one process per data directory.
 
 `type-check` runs `svelte-check --fail-on-warnings` on the napplet and `tsc` on the server, so Svelte warnings fail it.
 

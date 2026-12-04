@@ -13,7 +13,7 @@ import { makeServer } from './cvm.ts';
 
 export async function serve(printers: string, owner?: string, options: { cvmKey?: string; keyFile?: string; relays?: string } = {}) {
   const queues = printers.split(',').map((q) => q.trim()).filter(Boolean);
-  if (!queues.length) throw Error('Set --printers or PRINTERS. Run `bun run print-server printers` to list local queues.');
+  if (!queues.length) throw Error('Set --printers or PRINTERS. Run `bun run cli printers` to list local queues.');
   if (queues.some((q) => !/^[\w.-]+$/.test(q))) throw Error('Invalid queue name in --printers or PRINTERS');
   const relays = resolveRelays(options.relays);
   mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
