@@ -395,6 +395,18 @@ ul.naps li.missing b {
   opacity: 0.8;
 }
 
+/* Why a job failed, stopped or was rejected: wraps instead of truncating. */
+.list .reason {
+  grid-column: 1 / -1;
+  font-size: var(--font-size-small);
+  color: #a33;
+  overflow-wrap: anywhere;
+}
+
+.list li[aria-selected='true'] .reason {
+  color: inherit;
+}
+
 /* Access checklist: one account per row; the whole label toggles the box.
    XP draws the box as label::before outside the label, so the label must not
    clip (no overflow: hidden here; only the name inside it truncates). */

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { CHUNK_BYTES, MAX_BYTES, TERMINAL_JOB_STATUSES, type Account, type Job } from '../../src/protocol.ts';
 import { FORMATS, PDF, sniffFormat } from '../../src/formats.ts';
 import { checkOptions, type PrintCapabilities, type PrintOptions } from '../../src/print-options.ts';
+import { log, who } from './log.ts';
 
 /** A definitive negative Print-Job response from CUPS. */
 export class PrintRejected extends Error {}
@@ -12,14 +13,21 @@ export interface Queue {
   /** The queue's `document-format-supported` MIME types. */
   formats(printer: string): Promise<string[]>;
   capabilities(printer: string): Promise<PrintCapabilities>;
-  inspect(title: string, printer: string, cupsId: number | null, cancel: boolean): Promise<string>;
-  finished(printer: string): Promise<Map<string, { id: number; status: string }>>;
+  /** `reason` explains a held, stopped, cancelled, failed or untraceable job; null when there is nothing to say. */
+  inspect(title: string, printer: string, cupsId: number | null, cancel: boolean): Promise<JobState>;
+  finished(printer: string): Promise<Map<string, JobState & { id: number }>>;
+}
+
+export interface JobState {
+  status: string;
+  reason?: string | null;
 }
 
 const unfinishedJob = `status NOT IN ('${TERMINAL_JOB_STATUSES.join("','")}')`;
 
 interface StoredJob extends Job {
   cups_id: number | null;
+  reason: string | null;
 }
 interface Upload {
   owner: string;
@@ -45,8 +53,9 @@ export class Portal {
       CREATE TABLE IF NOT EXISTS chunks(upload TEXT REFERENCES uploads(id) ON DELETE CASCADE, pos INTEGER, data BLOB, PRIMARY KEY(upload,pos));
       CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,owner TEXT,printer TEXT,status TEXT,created INTEGER,cups_id INTEGER);
       CREATE TABLE IF NOT EXISTS audit(actor TEXT,action TEXT,target TEXT,detail TEXT,created INTEGER);`);
-    if (!db.query<{ name: string }, []>('PRAGMA table_info(jobs)').all().some((c) => c.name === 'options'))
-      db.exec("ALTER TABLE jobs ADD COLUMN options TEXT NOT NULL DEFAULT '{}'");
+    const columns = db.query<{ name: string }, []>('PRAGMA table_info(jobs)').all().map((c) => c.name);
+    if (!columns.includes('options')) db.exec("ALTER TABLE jobs ADD COLUMN options TEXT NOT NULL DEFAULT '{}'");
+    if (!columns.includes('reason')) db.exec('ALTER TABLE jobs ADD COLUMN reason TEXT');
   }
   /** What `printer` supports, cached for a minute; a failed lookup is not cached. */
   capabilities(printer: string) {
@@ -55,7 +64,10 @@ export class Portal {
     if (hit && hit.expires > now) return hit.value;
     const value = this.cups.capabilities(printer);
     this.capabilityCache.set(printer, { value, expires: now + 60_000 });
-    value.catch(() => this.capabilityCache.delete(printer));
+    value.catch((error) => {
+      this.capabilityCache.delete(printer);
+      log.warn('cups.unavailable', { printer, op: 'capabilities', error });
+    });
     return value;
   }
   bootstrap(pubkey: string) {
@@ -75,8 +87,10 @@ export class Portal {
     if (!user?.enabled) throw Error('Account not enabled on this server');
     return user;
   }
-  audit(actor: string, action: string, target: string, detail: string) {
+  /** Record an admin action; `summary` replaces a long `detail` in the terminal log. */
+  audit(actor: string, action: string, target: string, detail: string, summary: unknown = detail || undefined) {
     this.db.run('INSERT INTO audit VALUES(?,?,?,?,?)', [actor, action, target, detail, Date.now()]);
+    log.info(`admin.${action}`, { actor: who(actor), target: action === 'cancel' ? target : who(target), detail: summary });
   }
   edit(
     actor: string,
@@ -108,7 +122,8 @@ export class Portal {
           change.daily_jobs ?? before.daily_jobs,
           key,
         ]);
-        this.audit(actor, 'account', key, JSON.stringify({ before, change }));
+        const { previous_printers: _p, create: _c, pubkey: _k, ...changed } = change as typeof change & { pubkey?: string };
+        this.audit(actor, 'account', key, JSON.stringify({ before, change }), changed);
       })
       .immediate();
   }
@@ -139,10 +154,13 @@ export class Portal {
     const lookups = await Promise.all(this.queues.filter((name) => byQueue.has(name)).map(async (name) => ({
       jobs: byQueue.get(name)!,
       // An unavailable scheduler or expired CUPS history leaves the last known status intact.
-      finished: await this.cups.finished(name).catch(() => null),
+      finished: await this.cups.finished(name).catch((error) => {
+        log.warn('cups.unavailable', { printer: name, op: 'finished jobs', error });
+        return null;
+      }),
     })));
     const markFinished = this.db.query(
-      `UPDATE jobs SET status=?,cups_id=COALESCE(cups_id,?) WHERE id=? AND ${unfinishedJob}
+      `UPDATE jobs SET status=?,reason=?,cups_id=COALESCE(cups_id,?) WHERE id=? AND ${unfinishedJob}
         AND (cups_id IS NULL OR cups_id=?)`,
     );
     this.db.transaction(() => {
@@ -150,7 +168,8 @@ export class Portal {
         if (!finished) continue;
         for (const job of jobs) {
           const match = finished.get(job.id);
-          if (match) markFinished.run(match.status, match.id, job.id, match.id);
+          if (match && markFinished.run(match.status, match.reason ?? null, match.id, job.id, match.id).changes)
+            this.logStatus(job, match);
         }
       }
     })();
@@ -177,7 +196,8 @@ export class Portal {
       .get(owner, midnight.getTime())!.n;
   }
   expire() {
-    this.db.run('DELETE FROM uploads WHERE expires<=?', [Date.now()]);
+    const { changes } = this.db.run('DELETE FROM uploads WHERE expires<=?', [Date.now()]);
+    if (changes) log.debug('uploads.expired', { n: changes });
   }
   remove(actor: string, key: string) {
     this.db.transaction(() => {
@@ -201,6 +221,7 @@ export class Portal {
         .get(owner)!;
       if (row.n >= 3 || size < 1 || size > MAX_BYTES) throw Error('Upload limit reached');
       this.db.run('INSERT INTO uploads VALUES(?,?,?,?,?)', [id, owner, size, digest, Date.now() + 900_000]);
+      log.debug('upload.begin', { upload: id, user: who(owner), bytes: size });
     }
     return {
       positions: this.db
@@ -243,8 +264,9 @@ export class Portal {
     let supported: string[] = [];
     try {
       supported = await this.cups.formats(printer);
-    } catch {
+    } catch (error) {
       // Without an answer offer only PDF, which every queue has always taken.
+      log.warn('cups.unavailable', { printer, op: 'formats', error, fallback: 'PDF only' });
     }
     return FORMATS.map((f) => f.mime).filter((mime) => mime === PDF || supported.includes(mime));
   }
@@ -295,24 +317,47 @@ export class Portal {
       .immediate();
     if (!created) return this.job(id)!;
     // Commit before crossing the physical side-effect boundary. Never resubmit an uncertain handoff.
+    const about = { job: id, user: who(owner), printer, format, bytes: document.length,
+      options: Object.keys(options).length ? options : undefined };
     try {
       const cupsId = await this.cups.submit(printer, id, document, format, options);
       this.db.run("UPDATE jobs SET status=CASE WHEN status='unknown' THEN 'accepted' ELSE status END,cups_id=? WHERE id=?", [cupsId, id]);
+      log.info('job.accepted', { ...about, cups: cupsId });
     } catch (error) {
       if (error instanceof PrintRejected) {
-        this.db.run("UPDATE jobs SET status='rejected' WHERE id=? AND status='unknown'", [id]);
+        this.db.run("UPDATE jobs SET status='rejected',reason=? WHERE id=? AND status='unknown'", [error.message, id]);
+        log.warn('job.rejected', { ...about, error });
+      } else {
+        // Other errors may mean a lost receipt; leave the recorded handoff uncertain.
+        log.error('job.uncertain', { ...about, error, note: 'status left unknown; not resubmitted' });
+        const message = error instanceof Error ? error.message : String(error);
+        this.db.run("UPDATE jobs SET reason=? WHERE id=? AND status='unknown'", [
+          `The printer did not confirm this job (${message}). It was not sent again; check the printer before retrying.`,
+          id,
+        ]);
       }
-      // Other errors may mean a lost receipt; leave the recorded handoff uncertain.
     }
     return this.job(id)!;
+  }
+  private logStatus(job: StoredJob, { status, reason }: JobState) {
+    if (status === job.status && (reason ?? null) === job.reason) return;
+    const fields = { job: job.id, printer: job.printer, from: job.status, to: status, reason: reason ?? undefined };
+    if (status === 'failed' || status === 'stopped') log.warn('job.status', fields);
+    else log.info('job.status', fields);
   }
   async inspect(actor: string, id: string, all: boolean, cancel: boolean) {
     const user = this.user(actor);
     const job = this.job(id);
     if (!job || (all ? !user.admin : job.owner !== actor)) throw Error('Job unavailable');
     if (!TERMINAL_JOB_STATUSES.includes(job.status)) {
-      const status = await this.cups.inspect(id, job.printer, job.cups_id, cancel);
-      this.db.run('UPDATE jobs SET status=? WHERE id=? AND status=?', [status, id, job.status]);
+      const state = await this.cups.inspect(id, job.printer, job.cups_id, cancel).catch((error) => {
+        log.warn('cups.unavailable', { printer: job.printer, op: cancel ? 'cancel' : 'job status', job: id, error });
+        throw error;
+      });
+      // A job CUPS cannot find keeps the reason it already has (for example a lost receipt).
+      const reason = state.status === 'unknown' && job.reason ? job.reason : (state.reason ?? null);
+      if (this.db.run('UPDATE jobs SET status=?,reason=? WHERE id=? AND status=?', [state.status, reason, id, job.status]).changes)
+        this.logStatus(job, { ...state, reason });
     }
     const result = this.job(id)!;
     if (cancel && all) this.audit(actor, 'cancel', id, result.status);

@@ -58,14 +58,15 @@ Allow all
     const title = crypto.randomUUID();
     const pdf = Buffer.from('%PDF-1.4\n%%EOF\n');
     await expect(cups.submit('missing', title, pdf, 'application/pdf')).rejects.toThrow(PrintRejected);
+    await expect(cups.submit('missing', title, pdf, 'application/pdf')).rejects.toThrow(/^CUPS rejected the print job: client-error-/);
     expect(await cups.formats('smoke')).toContain('application/octet-stream');
     const id = await cups.submit('smoke', title, pdf, 'application/pdf');
-    expect(await cups.inspect(title, 'smoke', id, false)).toBe('queued');
-    expect(await cups.inspect('different job', 'smoke', id, true)).toBe('unknown');
-    expect(await cups.inspect(title, 'smoke', null, false)).toBe('queued');
-    expect(await cups.inspect(title, 'smoke', null, true)).toBe('cancellation requested');
-    expect(await cups.inspect(title, 'smoke', id, false)).toBe('cancelled');
-    expect((await cups.finished('smoke')).get(title)).toEqual({ id, status: 'cancelled' });
+    expect((await cups.inspect(title, 'smoke', id, false)).status).toBe('queued');
+    expect((await cups.inspect('different job', 'smoke', id, true)).status).toBe('unknown');
+    expect((await cups.inspect(title, 'smoke', null, false)).status).toBe('queued');
+    expect((await cups.inspect(title, 'smoke', null, true)).status).toBe('cancellation requested');
+    expect((await cups.inspect(title, 'smoke', id, false)).status).toBe('cancelled');
+    expect((await cups.finished('smoke')).get(title)).toMatchObject({ id, status: 'cancelled' });
     // Every job template attribute, the media-col collection and page-ranges included, must encode
     // well enough that CUPS accepts it rather than answering client-error-bad-request.
     const withOptions = await cups.submit('smoke', crypto.randomUUID(), pdf, 'application/pdf', {

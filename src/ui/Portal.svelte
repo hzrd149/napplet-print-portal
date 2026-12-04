@@ -330,7 +330,7 @@
     keepRecent(remember(recent, address, Date.now(), printer));
     file = undefined;
     attempted = false;
-    message = job.status === 'rejected' ? 'CUPS rejected the print job' : `Job ${job.status}`;
+    message = jobMessage(job);
     selectedJob = job.id;
     await listJobs();
   }
@@ -389,8 +389,9 @@
   async function inspect(job: Job, cancel: boolean) {
     const updated = await api.call<Job>(jobTool(cancel ? 'cancel' : 'get'), { id: job.id });
     jobs = jobs.map((row) => (row.id === job.id ? updated : row));
-    message = `Job ${updated.status}`;
+    message = jobMessage(updated);
   }
+  const jobMessage = (job: Job) => `Job ${job.status}` + (job.reason ? `: ${job.reason}` : '');
   function onEnter(event: KeyboardEvent, fn: () => void) {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
@@ -592,6 +593,7 @@
                             title={npub(row.owner)}>{label(row.owner)}</span
                           >{/if}
                       </span>
+                      {#if row.reason}<span class="reason">{row.reason}</span>{/if}
                     </li>
                   {:else}
                     <li class="empty">No jobs on this page.</li>

@@ -84,6 +84,7 @@ interface Job {
   created: number;    // Unix milliseconds
   cups_id: number | null;
   options: string;    // the checked PrintOptions as JSON; '{}' = queue defaults
+  reason: string | null; // why it was rejected, held, stopped, cancelled or failed, or why it is unknown
 }
 
 type JobStatus =
@@ -95,6 +96,8 @@ type JobStatus =
 ```
 
 `completed`, `cancelled`, `failed` and `rejected` are terminal; the server never changes them again.
+
+`reason` is human-readable text for the person who printed, or `null`. The server sets it from CUPS: the rejection message for `rejected` (for example `CUPS rejected the print job: client-error-document-format-not-supported (0x040a): Unsupported format`); the printer's state message, else its `job-state-reasons` keywords, for `held`, `stopped`, `cancelled` and `failed` (for example `media-empty-error`); and for `unknown`, the error that left the handoff unconfirmed, or `CUPS has no record of this job`. Each status lookup replaces it, except that an `unknown` lookup keeps an earlier explanation. Clients should show it next to the status and must treat it as untrusted text. Servers from before this field existed omit it.
 
 ### 2.1 Print capabilities and options
 
@@ -272,6 +275,7 @@ Arguments are a JSON object. "→" gives the `structuredContent` of a success.
   - `accepted` when CUPS confirms the job;
   - `rejected` when CUPS definitively refuses it;
   - otherwise it stays `unknown`, and a client must not resubmit under a new id just because of `unknown`.
+  - `reason` explains a `rejected` or `unknown` result (see `Job`).
 - The upload is deleted once the job is committed.
 
 #### `jobs_list` (user)

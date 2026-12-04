@@ -4,6 +4,11 @@ import { z } from 'zod';
 import { randomBytes } from 'node:crypto';
 import { CHUNK_BYTES, MAX_BYTES, PROOF_KIND } from '../../src/protocol.ts';
 import type { Portal } from './portal.ts';
+import { log, who } from './log.ts';
+
+/** Errors a refusal throws on purpose; anything else is a bug worth a stack trace. */
+const unexpected = (error: unknown) =>
+  !(error instanceof Error) || ['TypeError', 'RangeError', 'ReferenceError', 'SyntaxError'].includes(error.name);
 
 const key = z.string().regex(/^[0-9a-f]{64}$/);
 const id = z.string().uuid();
@@ -33,10 +38,12 @@ export function makeServer(portal: Portal, serverKey: string) {
       args: z.infer<z.ZodObject<S>>,
       extra: { _meta?: Record<string, unknown> },
     ) => {
+      const started = Date.now();
+      let actor: string | undefined;
       try {
         if (draining) throw Error('Print server is shutting down');
         const session = key.parse(extra._meta?.clientPubkey);
-        let actor = session;
+        actor = session;
         if (access !== 'public') {
           const binding = sessions.get(session);
           if (!binding || binding.expires <= Date.now()) throw Error('Sign in again');
@@ -49,11 +56,15 @@ export function makeServer(portal: Portal, serverKey: string) {
         active.add(task);
         try {
           const data = await task;
+          log.debug('tool', { tool: name, user: who(actor), ms: Date.now() - started });
           return { content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data };
         } finally {
           active.delete(task);
         }
       } catch (error) {
+        const fields = { tool: name, user: actor ? who(actor) : undefined, error, ms: Date.now() - started };
+        if (unexpected(error)) log.error('tool.failed', fields);
+        else if (!(error as { logged?: boolean }).logged) log.warn('tool.refused', fields);
         return {
           isError: true,
           content: [{ type: 'text', text: error instanceof Error ? error.message : 'Request failed' }],
@@ -73,23 +84,37 @@ export function makeServer(portal: Portal, serverKey: string) {
   tool('login', { proof }, 'public', ({ proof: event }, session) => {
     const pending = challenges.get(session);
     const tag = (name: string) => event.tags.find((t) => t[0] === name)?.[1];
-    if (
-      !pending ||
-      pending.expires <= Date.now() ||
-      tag('challenge') !== pending.nonce ||
-      tag('p') !== serverKey ||
-      tag('session') !== session ||
-      tag('alt') !== 'Print Portal login' ||
-      Math.abs(Date.now() / 1000 - event.created_at) > 300 ||
-      !verifyEvent(event)
-    )
-      throw Error('Invalid login proof');
+    // The client only learns the proof was invalid; the operator sees which check failed.
+    const problem = !pending
+      ? 'no pending challenge'
+      : pending.expires <= Date.now()
+        ? 'challenge expired'
+        : tag('challenge') !== pending.nonce
+          ? 'wrong challenge'
+          : tag('p') !== serverKey
+            ? 'proof names another server'
+            : tag('session') !== session
+              ? 'wrong session'
+              : tag('alt') !== 'Print Portal login'
+                ? 'wrong alt tag'
+                : Math.abs(Date.now() / 1000 - event.created_at) > 300
+                  ? 'clock skew over 5 minutes'
+                  : !verifyEvent(event)
+                    ? 'bad signature'
+                    : null;
+    if (problem) {
+      log.warn('login.rejected', { user: who(event.pubkey), session: who(session), reason: problem });
+      throw Object.assign(Error('Invalid login proof'), { logged: true });
+    }
     challenges.delete(session);
     const user = portal.user(event.pubkey);
     sessions.set(session, { user: user.pubkey, expires: Date.now() + 3600_000 });
+    log.info('login', { user: who(user.pubkey), role: user.owner ? 'owner' : user.admin ? 'admin' : 'user' });
     return user;
   });
   tool('logout', {}, 'public', (_, session) => {
+    const binding = sessions.get(session);
+    if (binding) log.info('logout', { user: who(binding.user) });
     sessions.delete(session);
     return {};
   });
@@ -98,7 +123,7 @@ export function makeServer(portal: Portal, serverKey: string) {
     // A queue CUPS cannot describe right now is still listed; it just offers no settings.
     const [formats, options] = await Promise.all([
       Promise.all(printers.map((p) => portal.formats(p))),
-      Promise.all(printers.map((p) => portal.capabilities(p).catch(() => null))),
+      Promise.all(printers.map((p) => portal.capabilities(p).catch(() => null))), // capabilities() logs the failure
     ]);
     const byQueue = <T>(values: T[]) => Object.fromEntries(printers.map((p, i) => [p, values[i]]));
     return { printers, formats: byQueue(formats), options: byQueue(options) };

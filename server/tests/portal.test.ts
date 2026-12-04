@@ -22,7 +22,7 @@ test('two accounts: provision, authenticate, upload, retry, cancel and revoke', 
   let printed = 0;
   const handed: string[] = [];
   let sent: PrintOptions | undefined;
-  let finished = new Map<string, { id: number; status: string }>();
+  let finished = new Map<string, { id: number; status: string; reason?: string | null }>();
   const portal = new Portal(db, ['office'], {
     submit: async (_printer, _title, _document, format, options) => {
       handed.push(format);
@@ -31,7 +31,7 @@ test('two accounts: provision, authenticate, upload, retry, cancel and revoke', 
     },
     formats: async () => ['application/octet-stream', 'image/png', 'text/plain'],
     capabilities: async () => office,
-    inspect: async (_id, _printer, _cupsId, cancel) => (cancel ? 'cancellation requested' : 'queued'),
+    inspect: async (_id, _printer, _cupsId, cancel) => ({ status: cancel ? 'cancellation requested' : 'queued' }),
     finished: async () => finished,
   });
   const alice = generateSecretKey(),
@@ -163,11 +163,11 @@ test('two accounts: provision, authenticate, upload, retry, cancel and revoke', 
     expect((await call(aliceSession, 'admin_printers_list')).printers).toEqual([
       { name: 'office', active: 1, today: 1 },
     ]);
-    finished.set(job.id, { id: 1, status: 'cancelled' });
+    finished.set(job.id, { id: 1, status: 'cancelled', reason: 'job-canceled-at-device' });
     expect((await call(aliceSession, 'admin_printers_list')).printers).toEqual([
       { name: 'office', active: 0, today: 1 },
     ]);
-    expect(portal.job(job.id)?.status).toBe('cancelled');
+    expect(portal.job(job.id)).toMatchObject({ status: 'cancelled', reason: 'job-canceled-at-device' });
     const second = getPublicKey(generateSecretKey());
     await login(bob, second);
     expect((await call(second, 'jobs_list')).jobs).toHaveLength(1);
@@ -193,7 +193,7 @@ test('a confirmed rejection frees quota; an uncertain handoff remains idempotent
       if (++submissions === 1) throw new PrintRejected('Queue rejected the job');
       throw Error('Receipt lost');
     },
-    inspect: async () => 'unknown',
+    inspect: async () => ({ status: 'unknown', reason: 'CUPS has no record of this job' }),
     formats: async () => { throw Error('Scheduler unavailable'); },
     capabilities: async () => NO_CAPABILITIES,
     finished: async () => { throw Error('Scheduler unavailable'); },
@@ -211,15 +211,19 @@ test('a confirmed rejection frees quota; an uncertain handoff remains idempotent
   }
 
   const rejected = stage();
-  expect((await portal.submit(user, rejected, 'office')).status).toBe('rejected');
+  expect(await portal.submit(user, rejected, 'office')).toMatchObject({ status: 'rejected', reason: 'Queue rejected the job' });
   expect((await portal.submit(user, rejected, 'office')).status).toBe('rejected');
   expect((await portal.inspect(user, rejected, false, false)).status).toBe('rejected');
   expect(portal.jobsToday(user)).toBe(0);
   expect(await portal.printerStats()).toEqual([{ name: 'office', active: 0, today: 0 }]);
 
   const uncertain = stage();
+  const lost = await portal.submit(user, uncertain, 'office');
+  expect(lost.status).toBe('unknown');
+  expect(lost.reason).toContain('Receipt lost');
   expect((await portal.submit(user, uncertain, 'office')).status).toBe('unknown');
-  expect((await portal.submit(user, uncertain, 'office')).status).toBe('unknown');
+  // CUPS finding nothing keeps the original explanation.
+  expect((await portal.inspect(user, uncertain, false, false)).reason).toContain('Receipt lost');
   expect(portal.jobsToday(user)).toBe(1);
   expect(await portal.printerStats()).toEqual([{ name: 'office', active: 1, today: 1 }]);
   await expect(portal.submit(user, stage(), 'office')).rejects.toThrow('Daily job quota reached');

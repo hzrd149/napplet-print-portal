@@ -30,4 +30,6 @@ export interface Job {
   created: number;
   /** The job's checked `PrintOptions` as JSON; `{}` leaves every setting to the queue. */
   options: string;
+  /** Why the job was rejected, failed, stopped, held or cancelled, or why its handoff is unconfirmed. */
+  reason?: string | null;
 }

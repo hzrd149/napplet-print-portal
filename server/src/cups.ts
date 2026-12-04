@@ -34,6 +34,28 @@ const states: Record<number, string> = {
   9: 'completed',
 };
 
+const statusNames = new Map<number, string>(
+  Object.entries(IppStatusCode).map(([name, code]) => [code, name.replace(/[A-Z]/g, (c, i) => (i ? '-' : '') + c.toLowerCase())]),
+);
+
+/** `client-error-not-found (0x0406): No such job`, using CUPS's own explanation when it gives one. */
+export function describeStatus(response: IppResponse) {
+  const code = response.statusCode;
+  const name = statusNames.get(code) ?? 'status';
+  const message = response.groups
+    .find((g) => g.tag === IppTag.OperationAttributes)
+    ?.attributes.find((a) => a.name === 'status-message')?.value;
+  const hex = '0x' + code.toString(16).padStart(4, '0');
+  return `${name} (${hex})` + (typeof message === 'string' && message ? `: ${message}` : '');
+}
+
+/** Socket failures name the socket, so a stopped scheduler is obvious in the log. */
+function unreachable(socketPath: string, error: unknown) {
+  const code = (error as { code?: string; name?: string })?.code ?? (error as { name?: string })?.name;
+  const reason = code === 'TimeoutError' || code === 'ABORT_ERR' ? 'no answer within 10 s' : code ?? String(error);
+  return Error(`CUPS unreachable at ${socketPath}: ${reason}`, { cause: error });
+}
+
 function attr(tag: number, name: string, value: IppAttribute['value']): IppAttribute {
   return { tag, name, value };
 }
@@ -87,14 +109,16 @@ async function send(
         res.on('end', () => resolve(Buffer.concat(chunks)));
       },
     );
-    req.on('error', reject);
+    req.on('error', (error) =>
+      reject(/^CUPS /.test(error.message) ? error : unreachable(socketPath, error)),
+    );
     req.end(body);
   });
   return decodeIppResponse(bytes);
 }
 
 function groups(response: IppResponse, tag: number) {
-  if (response.statusCode >= 0x0100) throw Error(`CUPS IPP status 0x${response.statusCode.toString(16)}`);
+  if (response.statusCode >= 0x0100) throw Error(`CUPS ${describeStatus(response)}`);
   return response.groups
     .filter((g) => g.tag === tag)
     .map((g) => Object.fromEntries(g.attributes.map((a) => [a.name, a.value])));
@@ -220,8 +244,19 @@ export function jobTemplate(options: PrintOptions): IppAttribute[] {
 }
 
 const jobAttributes = attr(IppTag.Keyword, 'requested-attributes', [
-  'job-id', 'job-name', 'job-state', 'job-printer-uri',
+  'job-id', 'job-name', 'job-state', 'job-printer-uri', 'job-state-reasons', 'job-printer-state-message',
 ]);
+
+const quietReasons = new Set(['none', 'job-completed-successfully', 'job-printing', 'job-queued', 'job-incoming']);
+
+/** Why CUPS holds, stopped, cancelled or failed a job: its printer message, else its state reasons. */
+export function jobReason(job: Record<string, unknown>, state: number) {
+  if (![4, 6, 7, 8].includes(state)) return null;
+  const message = job['job-printer-state-message'];
+  if (typeof message === 'string' && message.trim()) return message.trim().slice(0, 200);
+  const reasons = list(job['job-state-reasons']).filter((r): r is string => typeof r === 'string' && !quietReasons.has(r));
+  return reasons.join(', ').slice(0, 200) || null;
+}
 
 function jobsOnQueue(response: IppResponse, printer: string) {
   const suffix = '/' + encodeURIComponent(printer);
@@ -242,7 +277,7 @@ export const cups: Queue = {
       jobTemplate(options),
     );
     if (result.statusCode >= 0x0400 && result.statusCode < 0x0600)
-      throw new PrintRejected(`CUPS rejected the print job (IPP 0x${result.statusCode.toString(16)})`);
+      throw new PrintRejected(`CUPS rejected the print job: ${describeStatus(result)}`);
     const id = groups(result, IppTag.JobAttributes)[0]?.['job-id'];
     if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1) throw Error('Missing CUPS receipt');
     return id;
@@ -265,11 +300,11 @@ export const cups: Queue = {
       attr(IppTag.Keyword, 'which-jobs', 'completed'),
       jobAttributes,
     ]);
-    const finished = new Map<string, { id: number; status: string }>();
+    const finished = new Map<string, { id: number; status: string; reason: string | null }>();
     for (const job of jobsOnQueue(result, printer)) {
       const { 'job-name': title, 'job-id': id, 'job-state': state } = job;
       if (typeof title === 'string' && typeof id === 'number' && typeof state === 'number' && state >= 7 && states[state])
-        finished.set(title, { id, status: states[state] });
+        finished.set(title, { id, status: states[state], reason: jobReason(job, state) });
     }
     return finished;
   },
@@ -285,19 +320,20 @@ export const cups: Queue = {
       result.statusCode === IppStatusCode.ClientErrorNotFound ||
       result.statusCode === IppStatusCode.ClientErrorGone
     )
-      return 'unknown';
+      return { status: 'unknown', reason: 'CUPS has no record of this job' };
     const job = jobsOnQueue(result, printer).find((g) => g['job-name'] === title);
     const id = job?.['job-id'],
       state = job?.['job-state'];
     if (typeof id !== 'number' || typeof state !== 'number' || (cupsId !== null && id !== cupsId))
-      return 'unknown';
+      return { status: 'unknown', reason: 'CUPS has no record of this job' };
+
     if (cancel && state >= 3 && state <= 6) {
       groups(
         await queueRequest(printer, IppOperation.CancelJob, [attr(IppTag.Integer, 'job-id', id)]),
         IppTag.JobAttributes,
       );
-      return 'cancellation requested';
+      return { status: 'cancellation requested', reason: null };
     }
-    return states[state] ?? 'unknown';
+    return { status: states[state] ?? 'unknown', reason: jobReason(job ?? {}, state) };
   },
 };
