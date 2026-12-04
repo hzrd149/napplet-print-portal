@@ -2,13 +2,13 @@ import { chmod, mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 // Upstream distributes the deploy CLI as standalone release binaries.
-const version = '0.14.1';
+const version = '0.16.0';
 const checksums: Record<string, string> = {
-  'darwin-arm64': '8559f4d484e7c91f718eb344d931f1058f06a77f7da178cd602f85f030d5ddee',
-  'darwin-x64': 'cf74e701ca3814a1d223aaf444ead2b781ed6642033c7f02dd84ba9773a3c44f',
-  'linux-arm64': 'f32a3f5e81b10332907f491151edde2d7310f8a9c92a052feffd8ec70ba94e34',
-  'linux-x64': 'e7008d95cfd1882bd91b513ecfa440b22bfcfc9f0c92b57da4fbdc364d3c8ebd',
-  'win32-x64': 'd86b16fd55ef35dab10a74a41bd19aae44faea12e5f93b61e7e49688480bca27',
+  'darwin-arm64': '835227626bf89eb3d008e5f7dbb0f5de73986f864dfece26d4b02a74bc413395',
+  'darwin-x64': '61813b67b9158ed1fd555102c191e7b59ebb44546e0a7d7906674637c845d3a2',
+  'linux-arm64': '21a5aa9f685c153d7b9f517ab465f9509eb04656cf667f55eb9cc0846cce72a1',
+  'linux-x64': '8b117a62d88e29ec7e865343b7a5fd62e4ddc3d910c227534ec9c7da61a0722a',
+  'win32-x64': '06b47fa181190a66f51ed187a23da4807d4c5403faa8a0146438cf8932b0f54c',
 };
 const platform = `${process.platform}-${process.arch}`;
 const checksum = checksums[platform];
@@ -43,6 +43,14 @@ if (!await matchesRelease(executable)) {
   }
 }
 
-process.exit(await Bun.spawn([executable, 'deploy', ...process.argv.slice(2)], {
+// Defaults: current-format manifests and no Zapstore listing. Pass `--format …`
+// or `--zapstore` to override either one.
+const args = process.argv.slice(2);
+const defaults = [
+  ...(args.some((a) => a === '--format' || a.startsWith('--format=')) ? [] : ['--format', 'current']),
+  ...(args.some((a) => a === '--zapstore' || a === '--no-zapstore') ? [] : ['--no-zapstore']),
+];
+
+process.exit(await Bun.spawn([executable, 'deploy', ...defaults, ...args], {
   stdin: 'inherit', stdout: 'inherit', stderr: 'inherit',
 }).exited);

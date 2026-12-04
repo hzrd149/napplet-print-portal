@@ -63,9 +63,9 @@ Other napplets, clients and servers can speak the same protocol: [`specs/cvm-pri
 bun run verify
 bun run test:conformance
 bun run test:cups  # Linux, CUPS 2.x tools on PATH: creates its own paused null queue and Unix socket
-bun run deploy --dry-run --format current --no-zapstore
+bun run deploy --dry-run
 ```
 
-`bun run deploy` builds the napplet and runs the pinned napplet CLI. On first use it downloads the release binary from GitHub, verifies its SHA-256 checksum and caches it under `node_modules/.cache/napplet`. To publish, configure signing and destinations for `.napplet/config.yaml` and omit `--dry-run`.
+`bun run deploy` builds the napplet and runs the pinned napplet CLI. On first use it downloads the release binary from GitHub, verifies its SHA-256 checksum and caches it under `node_modules/.cache/napplet`. It passes `--format current --no-zapstore` unless you give `--format` or `--zapstore` yourself; `bun run deploy --zapstore` also publishes the Zapstore listing configured under `zapstore:` in `.napplet/config.yaml`. That file holds the publishing relays (the publisher's kind 10002 write relays), Blossom servers (kind 10063), title, description and discovery topics. Omit `--dry-run` to sign and publish; signing is interactive.
 
 The server tests use an in-memory MCP transport, independently signed user proofs and a fake CUPS adapter. They never print to a physical queue. The compiled applet uses shell APIs only. Developer skills: `bunx --bun skills add napplet/napplet`.

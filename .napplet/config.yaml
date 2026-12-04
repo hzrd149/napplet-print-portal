@@ -1,7 +1,16 @@
 version: 1
 sourceDir: .
-relays: []
-blossomServers: []
+# Write relays from the publisher's kind 10002 relay list.
+relays:
+  - wss://relay.damus.io
+  - wss://nostr.wine
+  - wss://pyramid.fiatjaf.com
+  - wss://relay.ditto.pub
+# The publisher's kind 10063 Blossom server list.
+blossomServers:
+  - https://cdn.hzrd149.com
+  - https://blossom.primal.net
+  - https://blossom.ditto.pub
 defaultTarget: named
 named:
   - napplet-print-portal
@@ -18,5 +27,27 @@ paja:
 metadata:
   name: napplet-print-portal
   title: Print Portal
-  description: Private PDF printing over ContextVM
+  description: Private document printing over ContextVM
   archetypes: []
+  topics:
+    - printing
+    - contextvm
+    - cvm
+    - cups
+zapstore:
+  id: napplet-print-portal
+  name: Print Portal
+  summary: Print to your own printer over Nostr
+  description: >-
+    Send PDFs, images, PostScript and plain text to a private print server over
+    encrypted ContextVM. Access is an npub allowlist managed by the server owner;
+    the server runs next to the printer, talks to the local CUPS scheduler and
+    never serves HTTP. Supports per-job settings (copies, paper, sides, color,
+    orientation, scaling, pages per sheet, page ranges) and optional Lightning
+    payments for metered printing.
+  license: MIT
+  tags:
+    - printing
+    - contextvm
+    - nostr
+    - napplet
