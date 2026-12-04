@@ -20,6 +20,10 @@ discover:
     - .
 signing:
   mode: interactive
+  keyReference: 266815e0c9210dfa324c6cba3573b14bee49da4209a9456f9484e5106cd408a5
+  pubkey: 266815e0c9210dfa324c6cba3573b14bee49da4209a9456f9484e5106cd408a5
+  relays:
+    - wss://bucket.coracle.social
 conformance:
   command: napplet-conformance
 paja:
@@ -39,12 +43,7 @@ zapstore:
   name: Print Portal
   summary: Print to your own printer over Nostr
   description: >-
-    Send PDFs, images, PostScript and plain text to a private print server over
-    encrypted ContextVM. Access is an npub allowlist managed by the server owner;
-    the server runs next to the printer, talks to the local CUPS scheduler and
-    never serves HTTP. Supports per-job settings (copies, paper, sides, color,
-    orientation, scaling, pages per sheet, page ranges) and optional Lightning
-    payments for metered printing.
+    Send PDFs, images, PostScript and plain text to a private print server over encrypted ContextVM. Access is an npub allowlist managed by the server owner; the server runs next to the printer, talks to the local CUPS scheduler and never serves HTTP. Supports per-job settings (copies, paper, sides, color, orientation, scaling, pages per sheet, page ranges) and optional Lightning payments for metered printing.
   license: MIT
   icon: ./assets/icon-512.png
   tags:
@@ -52,3 +51,4 @@ zapstore:
     - contextvm
     - nostr
     - napplet
+bunkerPubkey: 266815e0c9210dfa324c6cba3573b14bee49da4209a9456f9484e5106cd408a5
