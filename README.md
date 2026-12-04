@@ -39,10 +39,10 @@ Admins can inspect and cancel jobs under All jobs. On the Printers tab they see 
 
 The napplet handles the `print` archetype through the convention `napplet:print/open`, with one parameter, `server` (an nprofile or 64-hex pubkey). When it receives that intent, it fills in the server address and signs in. If it is already signed in to another server, it signs out first. If it is busy, it only reports the request.
 
-Another napplet can open it directly:
+The server travels only as a text query parameter in the convention URI; no part of the intent uses JSON. Another napplet can open it directly:
 
 ```ts
-await intent.open('napplet:print/open', { payload: { server: 'nprofile1…' } });
+await intent.open('napplet:print/open?server=nprofile1…');
 ```
 
 To share a Kehto Paja link that opens the napplet on your server, run:

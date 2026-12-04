@@ -26,6 +26,16 @@ describe('napplet:print/open', () => {
     expect(link.searchParams.get('naddr')).toBe(naddr);
   });
 
+  test('carries the server as a text query parameter, never JSON', () => {
+    for (const link of [pajaIntentLink(nprofile, naddr), pajaIntentLink(pubkey)]) {
+      const url = new URL(link);
+      expect(url.searchParams.has('payload')).toBe(false);
+      const decoded = decodeURIComponent(decodeURIComponent(url.search));
+      expect(decoded).not.toMatch(/[{}\[\]"]/);
+      expect(() => JSON.parse(url.searchParams.get('intent')!)).toThrow();
+    }
+  });
+
   test('omits the pointer when none is given and refuses bad input', () => {
     const link = new URL(pajaIntentLink(pubkey, undefined, 'http://127.0.0.1:5197/?x=1#y'));
     expect([...link.searchParams.keys()]).toEqual(['intent']);

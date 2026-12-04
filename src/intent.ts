@@ -32,8 +32,10 @@ export function intentServer(payload: unknown): string | undefined {
 
 /**
  * A Kehto Paja link that opens the napplet `naddr` (or `nevent`) with a
- * `napplet:print/open` intent for `server`. Without a pointer, Paja uses the
- * recipient's installed handler for the `print` archetype.
+ * `napplet:print/open` intent for `server`. The server rides as a text query
+ * parameter in the convention URI; the link never uses Paja's JSON `payload`
+ * field. Without a pointer, Paja uses the recipient's installed handler for
+ * the `print` archetype.
  */
 export function pajaIntentLink(server: string, pointer?: string, base = PAJA_URL): string {
   const address = intentServer({ server });
