@@ -24,7 +24,7 @@ Every push to `master` that touches the VR portal or the shared modules also pub
 
 1. **Identity.** Sign in with any signer, through applesauce accounts. The account is remembered in `localStorage`.
    - **Signer app**: a `nostrconnect://` QR through `wss://bucket.coracle.social`. Scan it with Amber or another phone signer; this suits a headset best.
-   - **Bunker**: paste a `bunker://` URL. On a headset whose browser exposes the cameras, you can also scan one.
+   - **Bunker**: paste a `bunker://` URL. On a headset whose browser exposes the cameras, you can also scan one. A NIP-05 address (`name@domain`) works too, for signers that answer as the user's own key (Amber, nsecbunker). The portal reads the key from the domain's `nostr.json`, along with any signer relays under `nip46`. A domain that names none gets `wss://relay.nsec.app`, `wss://bucket.coracle.social` and its NIP-05 `relays` instead (`src/nip05.ts`).
    - **Extension**: a NIP-07 extension.
    - **Private key**: an nsec stored in the browser, or a newly generated identity.
 2. **Uplink.** Paste the server nprofile. The portal opens a CVM connection with a throwaway session key. The user's signer signs exactly one event, the kind-21316 login proof. When the server forgets the session (after an hour, or a restart), the portal signs in again on its own.
@@ -67,6 +67,6 @@ Shared protocol code comes from `../napplet/src/` (`protocol.ts`, `address.ts`, 
 - `PrintClient` against the real server tools over an in-memory MCP link with a fake CUPS. It covers sign-in, chunked upload with resume, retry without reprinting, cancel and automatic re-login.
 - The session state machine.
 - The settings rows.
-- The bunker scan parser.
+- The bunker scan parser and the NIP-05 bunker lookup.
 
 The scene has no automated tests. Dev builds expose `window.portal.session()` and `window.portal.world()` for browser automation.

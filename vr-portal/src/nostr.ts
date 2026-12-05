@@ -15,6 +15,7 @@ import { createEventLoaderForStore } from 'applesauce-loaders/loaders';
 import { RelayPool } from 'applesauce-relay';
 import { NostrConnectSigner } from 'applesauce-signers';
 import type { ProofSigner } from './cvm.js';
+import { parseNip05, resolveNip05Bunker } from './nip05.js';
 
 /** Relays that index profiles and server lists, used when the user's own are unknown. */
 export const LOOKUP_RELAYS = ['wss://purplepag.es', 'wss://index.hzrd149.com', 'wss://relay.damus.io', 'wss://nos.lol'];
@@ -69,6 +70,25 @@ export async function loginExtension() {
 export async function loginBunker(uri: string) {
   const signer = await NostrConnectSigner.fromBunkerURI(uri.trim());
   return use(new NostrConnectAccount(await signer.getPublicKey(), signer));
+}
+
+/**
+ * Sign in through the bunker a NIP-05 address points at. This works with
+ * signers that answer as the user's own key (Amber, nsecbunker); `onLookup`
+ * hears when the lookup is done and the signer is being asked.
+ */
+export async function loginNip05(text: string, onLookup?: (relays: string[], guessed: boolean) => void) {
+  const address = parseNip05(text);
+  if (!address) throw Error('Enter a bunker:// link or a name@domain address');
+  const { uri, pubkey, guessed } = await resolveNip05Bunker(address);
+  onLookup?.(new URL(uri).searchParams.getAll('relay'), guessed);
+  const signer = await NostrConnectSigner.fromBunkerURI(uri);
+  const user = await signer.getPublicKey();
+  if (user !== pubkey) {
+    await signer.close().catch(() => {});
+    throw Error(`The signer answered with a different key than ${address.name}@${address.domain}`);
+  }
+  return use(new NostrConnectAccount(user, signer));
 }
 
 /** Start a nostrconnect:// login: show `uri` as a QR, then await `done`. */

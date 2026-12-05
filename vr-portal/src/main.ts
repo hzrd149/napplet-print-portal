@@ -20,6 +20,7 @@ import {
   generateAccount,
   loadProfile,
   loginBunker,
+  loginNip05,
   loginExtension,
   loginPrivateKey,
   restoreAccounts,
@@ -167,8 +168,9 @@ function loginForms() {
              <button id="scan-cancel" type="button">CANCEL</button></div>`
         : `<button id="scan-start" class="hot scan-start" type="button">SCAN BUNKER QR WITH CAMERA</button>
            <p class="note">Create a bunker:// link in your phone's signer app (Amber, nsec.app, …) and show its QR code to the headset's cameras. Your key stays on the phone.</p>`;
-    body = `${scan}<div class="row ${scan ? 'or' : ''}"><input id="bunker" type="text" placeholder="bunker://…" autocomplete="off" spellcheck="false" />
-            <button id="bunker-go" class="hot" type="button">LINK</button></div>`;
+    body = `${scan}<div class="row ${scan ? 'or' : ''}"><input id="bunker" type="text" placeholder="bunker://… or name@domain" autocomplete="off" spellcheck="false" />
+            <button id="bunker-go" class="hot" type="button">LINK</button></div>
+            <p class="note">A NIP-05 address works too when your signer (Amber, nsecbunker) answers as your own key: the portal looks up your key and signer relays on your domain, then asks the signer to approve.</p>`;
   } else if (state.tab === 'extension') {
     body = `<button id="ext-go" class="hot" type="button" ${window.nostr ? '' : 'disabled'}>USE BROWSER EXTENSION</button>
             <p class="note">${window.nostr ? 'Alby, nos2x and other NIP-07 extensions.' : 'No NIP-07 extension detected in this browser.'}</p>`;
@@ -238,8 +240,19 @@ function bind() {
   });
   // Read inputs before identify() re-renders them away.
   const bunker = () => {
-    const uri = $<HTMLInputElement>('bunker').value;
-    void identify(() => loginBunker(uri), 'Contacting the bunker…');
+    const uri = $<HTMLInputElement>('bunker').value.trim();
+    if (/^bunker:\/\//i.test(uri)) return void identify(() => loginBunker(uri), 'Contacting the bunker…');
+    void identify(
+      () =>
+        loginNip05(uri, (relays, guessed) => {
+          state.identity = {
+            text: `Found ${uri}. Approve the connection in your signer app (${guessed ? 'no signer relays published; trying ' : 'via '}${relays.join(', ')})…`,
+            tone: 'info',
+          };
+          render();
+        }),
+      `Looking up ${uri}…`,
+    );
   };
   on('bunker-go', bunker);
   on('scan-start', startScan);
