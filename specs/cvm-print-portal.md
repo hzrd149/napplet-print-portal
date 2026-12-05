@@ -1,6 +1,6 @@
 # Print Portal CVM interface
 
-Status: draft, describes server version `0.1.0` (`server/src/cvm.ts`).
+Status: draft, describes server version `0.2.0` (`server/src/cvm.ts`).
 
 This document specifies the ContextVM (CVM) tools a Print Portal server exposes, so that other napplets, clients and compatible servers can interoperate with it. The source of truth is the code; if the two disagree, the code wins and this document should be fixed.
 

@@ -22,7 +22,7 @@ const proof = z.object({
 });
 
 export function makeServer(portal: Portal, serverKey: string) {
-  const server = new McpServer({ name: 'napplet-print-portal', version: '0.1.0' });
+  const server = new McpServer({ name: 'napplet-print-portal', version: '0.2.0' });
   const sessions = new Map<string, { user: string; expires: number }>();
   const challenges = new Map<string, { nonce: string; expires: number }>();
   const active = new Set<Promise<object>>();
