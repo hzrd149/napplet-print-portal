@@ -2,7 +2,7 @@ import { McpServer } from '@contextvm/mcp-sdk/server/mcp.js';
 import { verifyEvent } from 'nostr-tools/pure';
 import { z } from 'zod';
 import { randomBytes } from 'node:crypto';
-import { CHUNK_BYTES, MAX_BYTES, PROOF_KIND } from '../../src/protocol.ts';
+import { CHUNK_BYTES, PROOF_KIND } from '../../src/protocol.ts';
 import { errorText, who, type Portal } from './portal.ts';
 
 /** Errors a refusal throws on purpose; anything else is a bug worth a stack trace. */
@@ -126,10 +126,22 @@ export function makeServer(portal: Portal, serverKey: string) {
       Promise.all(printers.map((p) => portal.capabilities(p).catch(() => null))), // capabilities() logs the failure
     ]);
     const byQueue = <T>(values: T[]) => Object.fromEntries(printers.map((p, i) => [p, values[i]]));
-    return { printers, formats: byQueue(formats), options: byQueue(options) };
+    return { printers, formats: byQueue(formats), options: byQueue(options), max_blob_bytes: portal.maxBlobBytes };
   });
-  tool('uploads_begin', { id, size: z.number().int().min(1).max(MAX_BYTES), digest: key }, 'user', (a, u) =>
-    portal.begin(u, a.id, a.size, a.digest),
+  const blob = z
+    .object({
+      urls: z
+        .array(z.string().max(2048).regex(/^(https:\/\/|blossom:)/))
+        .min(1)
+        .max(5),
+      sha256: key,
+      key,
+      iv: z.string().regex(/^[0-9a-f]{24}$/),
+    })
+    .strict();
+  // The size limit for blobs is the operator's (`Portal.maxBlobBytes`); begin() checks it.
+  tool('uploads_begin', { id, size: z.number().int().min(1), digest: key, blob: blob.optional() }, 'user', (a, u) =>
+    portal.begin(u, a.id, a.size, a.digest, a.blob),
   );
   tool(
     'uploads_put',

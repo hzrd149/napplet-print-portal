@@ -4,6 +4,8 @@ import { CHUNK_BYTES, MAX_BYTES, TERMINAL_JOB_STATUSES, type Account, type Job }
 import { FORMATS, PDF, sniffFormat } from '../../src/formats.ts';
 import { checkOptions, type PrintCapabilities, type PrintOptions } from '../../src/print-options.ts';
 import { npub, shortKey } from '../../src/names.ts';
+import { decryptDocument, TAG_BYTES, type BlobRef } from '../../src/blob.ts';
+import type { Downloader } from './blob.ts';
 
 /** A short npub for console lines, matching what the napplet shows for the account. */
 export const who = (pubkey: string) => shortKey(npub(pubkey));
@@ -37,7 +39,17 @@ interface Upload {
   owner: string;
   size: number;
   digest: string;
+  /** JSON `BlobRef` when the document is downloaded instead of sent in chunks. */
+  blob: string | null;
 }
+
+/** Documents the server downloads as encrypted blobs; null when the operator turned downloads off. */
+export interface BlobPolicy {
+  maxBytes: number;
+  download: Downloader;
+}
+
+const MiB = (bytes: number) => `${(bytes / 1048576).toFixed(1)} MiB`;
 export class Portal {
   /** Queue capabilities change only when the operator reconfigures CUPS. */
   private capabilityCache = new Map<string, { value: Promise<PrintCapabilities>; expires: number }>();
@@ -45,6 +57,7 @@ export class Portal {
     readonly db: Database,
     readonly queues: string[],
     readonly cups: Queue,
+    readonly blobs: BlobPolicy | null = null,
   ) {
     db.exec(`PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;
       CREATE TABLE IF NOT EXISTS users(pubkey TEXT PRIMARY KEY, admin INTEGER NOT NULL DEFAULT 0,
@@ -60,6 +73,8 @@ export class Portal {
     const columns = db.query<{ name: string }, []>('PRAGMA table_info(jobs)').all().map((c) => c.name);
     if (!columns.includes('options')) db.exec("ALTER TABLE jobs ADD COLUMN options TEXT NOT NULL DEFAULT '{}'");
     if (!columns.includes('reason')) db.exec('ALTER TABLE jobs ADD COLUMN reason TEXT');
+    const uploadColumns = db.query<{ name: string }, []>('PRAGMA table_info(uploads)').all().map((c) => c.name);
+    if (!uploadColumns.includes('blob')) db.exec('ALTER TABLE uploads ADD COLUMN blob TEXT');
   }
   /** What `printer` supports, cached for a minute; a failed lookup is not cached. */
   capabilities(printer: string) {
@@ -213,20 +228,35 @@ export class Portal {
       this.audit(actor, 'remove', key, '');
     }).immediate();
   }
-  begin(owner: string, id: string, size: number, digest: string) {
+  /** The largest document this server downloads as a blob; 0 when it does not. */
+  get maxBlobBytes() {
+    return this.blobs?.maxBytes ?? 0;
+  }
+  begin(owner: string, id: string, size: number, digest: string, blob?: BlobRef) {
     if (!this.user(owner).printers) throw Error('No printer grant');
     this.expire();
+    const ref = blob ? JSON.stringify({ urls: blob.urls, sha256: blob.sha256, key: blob.key, iv: blob.iv }) : null;
     const current = this.db.query<Upload, [string]>('SELECT * FROM uploads WHERE id=?').get(id);
     if (current) {
-      if (current.owner !== owner || current.size !== size || current.digest !== digest)
+      if (current.owner !== owner || current.size !== size || current.digest !== digest || current.blob !== ref)
         throw Error('Upload conflict');
     } else {
+      if (blob && !this.blobs) throw Error('This print server does not download documents');
+      if (size < 1 || size > (blob ? this.maxBlobBytes : MAX_BYTES))
+        throw Error(`Document too large: this print server takes up to ${MiB(blob ? this.maxBlobBytes : MAX_BYTES)}`);
       const row = this.db
         .query<{ n: number }, [string]>('SELECT COUNT(*) n FROM uploads WHERE owner=?')
         .get(owner)!;
-      if (row.n >= 3 || size < 1 || size > MAX_BYTES) throw Error('Upload limit reached');
-      this.db.run('INSERT INTO uploads VALUES(?,?,?,?,?)', [id, owner, size, digest, Date.now() + 900_000]);
-      console.log(`Upload ${id} started by ${who(owner)} (${size} bytes)`);
+      if (row.n >= 3) throw Error('Upload limit reached');
+      this.db.run('INSERT INTO uploads(id,owner,size,digest,expires,blob) VALUES(?,?,?,?,?,?)', [
+        id,
+        owner,
+        size,
+        digest,
+        Date.now() + 900_000,
+        ref,
+      ]);
+      console.log(`Upload ${id} started by ${who(owner)} (${size} bytes${blob ? ', as a blob' : ''})`);
     }
     return {
       positions: this.db
@@ -245,6 +275,7 @@ export class Portal {
   put(owner: string, id: string, pos: number, data: string) {
     if (!this.user(owner).printers) throw Error('No printer grant');
     const upload = this.upload(owner, id);
+    if (upload.blob) throw Error('This upload is downloaded by the server, not sent in chunks');
     const bytes = Buffer.from(data, 'base64');
     if (
       !Number.isSafeInteger(pos) ||
@@ -294,10 +325,7 @@ export class Portal {
       options = checkOptions(requested, caps);
     }
     const upload = this.upload(owner, id);
-    const chunks = this.db
-      .query<{ data: Uint8Array }, [string]>('SELECT data FROM chunks WHERE upload=? ORDER BY pos')
-      .all(id);
-    const document = Buffer.concat(chunks.map((c) => c.data));
+    const document = upload.blob ? await this.fetchBlob(id, upload) : this.chunked(id);
     if (document.length !== upload.size || createHash('sha256').update(document).digest('hex') !== upload.digest)
       throw Error('Incomplete upload');
     const format = sniffFormat(document);
@@ -343,6 +371,22 @@ export class Portal {
       }
     }
     return this.job(id)!;
+  }
+  private chunked(id: string) {
+    const chunks = this.db
+      .query<{ data: Uint8Array }, [string]>('SELECT data FROM chunks WHERE upload=? ORDER BY pos')
+      .all(id);
+    return Buffer.concat(chunks.map((c) => c.data));
+  }
+  /** Download and decrypt a blob upload. Happens before the job row exists, so a failure is a plain refusal. */
+  private async fetchBlob(id: string, upload: Upload) {
+    if (!this.blobs) throw Error('This print server does not download documents');
+    const blob = JSON.parse(upload.blob!) as BlobRef;
+    const started = Date.now();
+    const { bytes, from } = await this.blobs.download(blob, upload.size + TAG_BYTES);
+    const document = Buffer.from(await decryptDocument(bytes, blob.key, blob.iv));
+    console.log(`Upload ${id}: downloaded ${MiB(bytes.length)} from ${from} in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+    return document;
   }
   private logStatus(job: StoredJob, { status, reason }: JobState) {
     if (status === job.status && (reason ?? null) === job.reason) return;

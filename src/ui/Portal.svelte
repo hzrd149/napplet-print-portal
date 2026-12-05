@@ -3,7 +3,8 @@
   import { intent } from '@napplet/sdk';
   import { intentServer, NAPPLET_NADDR, PAJA_URL, pajaIntentLink, PRINT_OPEN, printOpenUri } from '../intent.js';
   import ShareDialog from './ShareDialog.svelte';
-  import { ACCEPT, client, FsPickerUnavailable, loadRecent, pickDocument, readDocumentFile, saveRecent, type LoginStep, type PickedFile } from '../api.js';
+  import { ACCEPT, client, FsPickerUnavailable, loadRecent, mib, pickDocument, readDocumentFile, saveRecent, uploadBlob, type LoginStep, type PickedFile } from '../api.js';
+  import type { BlobRef } from '../blob.js';
   import ProgressDialog from './ProgressDialog.svelte';
   import Preview from './Preview.svelte';
   import { describe, PDF } from '../formats.js';
@@ -14,7 +15,7 @@
   import { forget, remember, type RecentServer } from '../recent.js';
   import { npub, shortKey as short } from '../names.js';
   import { label, nameOf } from '../profiles.svelte.js';
-  import { CHUNK_BYTES, TERMINAL_JOB_STATUSES, type Account, type Job, type PrinterAccess, type PrinterStats } from '../protocol.js';
+  import { CHUNK_BYTES, MAX_BYTES, TERMINAL_JOB_STATUSES, type Account, type Job, type PrinterAccess, type PrinterStats } from '../protocol.js';
   let { user }: { user: string } = $props();
   const PAGE = 50;
   const LOGIN_STEPS = [
@@ -64,6 +65,16 @@
   let file = $state.raw<PickedFile>();
   const accepted = $derived(formats[printer] ?? [PDF]);
   const unsupported = $derived(!!file && !accepted.includes(file.format.mime));
+  // Files over MAX_BYTES go as an encrypted blob: the server sets the limit
+  // (0 = it does not download), and the shell must offer NAP-UPLOAD.
+  let maxBlob = $state(0);
+  const canUpload = runtimeHasDomain('upload');
+  const maxFile = $derived(canUpload && maxBlob > MAX_BYTES ? maxBlob : MAX_BYTES);
+  const sizeNote = $derived(
+    maxBlob > MAX_BYTES && !canUpload ? ` (this shell cannot upload larger files; the server takes up to ${mib(maxBlob)})` : '',
+  );
+  // The blob staged for a file, reused on retry so a lost reply never re-uploads with a new key.
+  let staged: { id: string; blob: BlobRef } | undefined;
   // Per-queue settings from printers_list (null when CUPS could not describe
   // the queue), and this job's choices, reset to a queue's defaults on switch.
   let capabilities = $state.raw<Record<string, PrintCapabilities | null>>({}),
@@ -100,7 +111,7 @@
     if (fsPicker) {
       await act(async () => {
         try {
-          file = await pickDocument();
+          file = await pickDocument(maxFile);
           attempted = false;
         } catch (e) {
           if (!(e instanceof FsPickerUnavailable)) throw e;
@@ -223,7 +234,9 @@
       printers: string[];
       formats?: Record<string, string[]>;
       options?: Record<string, PrintCapabilities | null>;
+      max_blob_bytes?: number;
     }>('printers_list');
+    maxBlob = list.max_blob_bytes ?? 0;
     printers = list.printers;
     formats = list.formats ?? {};
     capabilities = list.options ?? {};
@@ -286,6 +299,8 @@
     printer = '';
     formats = {};
     capabilities = {};
+    maxBlob = 0;
+    staged = undefined;
     jobOptions = {};
     optionsFor = '';
     jobs = [];
@@ -309,6 +324,20 @@
     if (!file || !printer || unsupported) return;
     const { id, digest, bytes } = file;
     // After a lost submit response retry the identical operation, not a new upload/job.
+    if (!attempted && bytes.length > MAX_BYTES) {
+      if (staged?.id !== id) {
+        message = 'Encrypting and uploading…';
+        progress = 0;
+        const blob = await uploadBlob(bytes, user, (share) => {
+          progress = share;
+          message = `Uploading ${Math.floor(100 * share)}%`;
+        });
+        staged = { id, blob };
+      }
+      progress = 1;
+      await api.call('uploads_begin', { id, digest, size: bytes.length, blob: staged.blob });
+      attempted = true;
+    }
     if (!attempted) {
       const { positions } = await api.call<{ positions: number[] }>('uploads_begin', {
         id,
@@ -325,11 +354,13 @@
       progress = 1;
       attempted = true;
     }
-    message = 'Sending to printer…';
-    const job = await api.call<Job>('jobs_submit', { id, printer, options: jobOptions });
+    message = bytes.length > MAX_BYTES ? 'The print server is downloading the file…' : 'Sending to printer…';
+    // A blob is downloaded first, which may take the server up to 2 minutes.
+    const job = await api.call<Job>('jobs_submit', { id, printer, options: jobOptions }, bytes.length > MAX_BYTES ? 200_000 : 20_000);
     keepRecent(remember(recent, address, Date.now(), printer));
     file = undefined;
     attempted = false;
+    staged = undefined;
     message = jobMessage(job);
     selectedJob = job.id;
     await listJobs();
@@ -425,7 +456,7 @@
               input.value = '';
               if (chosen)
                 act(async () => {
-                  file = await readDocumentFile(chosen);
+                  file = await readDocumentFile(chosen, maxFile);
                   attempted = false;
                 });
             }}
@@ -443,7 +474,7 @@
           </p>
         {/if}
       {:else}
-        <p class="dim">Accepts {describe(accepted)}, up to 2 MiB.</p>
+        <p class="dim">Accepts {describe(accepted)}, up to {mib(maxFile)}{sizeNote}.</p>
       {/if}
       {#if caps}<PrintOptions {caps} bind:options={jobOptions} disabled={attempted} />{/if}
       {#if progress !== undefined}<progress max="1" value={progress}></progress>{/if}

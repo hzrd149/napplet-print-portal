@@ -20,6 +20,10 @@ cli.action(() => { cli.showHelp(); })
   .arguments('[owner:string]')
   .description('Start the server. To initialize ownership, pass a public key or set OWNER (formerly FIRST_ADMIN).')
   .option('--printers <queues:string>', 'Comma-separated CUPS queue names (overrides PRINTERS).')
+  .option(
+    '--max-blob-mib <mib:number>',
+    'Largest document, in MiB, the server downloads as an encrypted blob; 0 turns downloads off (overrides MAX_BLOB_MIB; default 50).',
+  )
   .action(async ({ printers, ...options }, owner) => {
     const { serve } = await import('./index.ts');
     await serve(printers ?? process.env.PRINTERS ?? '', owner ?? process.env.OWNER ?? process.env.FIRST_ADMIN, options);

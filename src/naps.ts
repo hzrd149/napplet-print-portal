@@ -23,6 +23,11 @@ export const OPTIONAL_NAPS: readonly Nap[] = [
   { domain: 'theme', name: 'NAP-THEME', use: "Follows the shell's colors. Without it, the default look is used." },
   { domain: 'storage', name: 'NAP-STORAGE', use: 'Remembers recently used print servers. Without it, they are forgotten.' },
   { domain: 'common', name: 'NAP-COMMON', use: 'Shows profile names. Without it, shortened keys are shown.' },
+  {
+    domain: 'upload',
+    name: 'NAP-UPLOAD',
+    use: "Prints files over 2 MiB by uploading them encrypted to the shell's file host. Without it, files are limited to 2 MiB.",
+  },
   { domain: 'intent', name: 'NAP-INTENT', use: 'Opens a print server from a link. Without it, paste the address instead.' },
 ];
 

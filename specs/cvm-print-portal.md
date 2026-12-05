@@ -50,7 +50,8 @@ These are defined in `src/protocol.ts`, `src/formats.ts` and `src/print-options.
 | --- | --- |
 | `PROOF_KIND` | `21316` |
 | `CHUNK_BYTES` | `12288` (12 KiB) |
-| `MAX_BYTES` | `2097152` (2 MiB) |
+| `MAX_BYTES` | `2097152` (2 MiB), the limit for chunked uploads |
+| Blob limit | Set by the operator (default 50 MiB, `0` = no downloads); reported as `printers_list().max_blob_bytes` |
 | `MAX_COPIES` | `10` |
 | Session lifetime | 3600 s from login |
 | Challenge lifetime | 300 s |
@@ -174,6 +175,22 @@ jobs_get(id)                           → Job             // poll while status 
 
 The same client-chosen UUID names the upload and the job it becomes; it is also the CUPS job title. Filenames never reach the server.
 
+### 4.1 Large documents as encrypted blobs
+
+A document larger than `MAX_BYTES` (and any document, if the client prefers) may instead be stored on a file host, encrypted, and downloaded by the server:
+
+```
+encrypt document → upload ciphertext to a file host (e.g. Blossom, through NAP-UPLOAD)
+uploads_begin(id, size, digest, blob)  → { positions: [] }   // no uploads_put
+jobs_submit(id, printer, options?)     → Job                  // the server downloads, verifies and decrypts first
+```
+
+- **Encryption.** AES-256-GCM with a fresh random 32-byte key and 12-byte nonce per document. The ciphertext is the GCM output with its 16-byte tag appended, so it is `size + 16` bytes. `size` and `digest` stay those of the plaintext.
+- **Locations.** `blob.urls` lists up to 5 locations, tried in order: `https://` URLs as given, then for each BUD-10 URI (`blossom:<sha256>[.<ext>]?xs=<server>&as=<pubkey>&sz=<bytes>`) the `https://<xs>/<sha256>[.<ext>]` of each server hint, then the servers in each `as` author's BUD-03 list (kind 10063, looked up on the print server's relays). At most 10 candidates are tried. A `blossom:` URI whose hash is not `blob.sha256` is ignored.
+- **Download rules.** HTTPS only; no host that resolves to a loopback, private, link-local, CGNAT, documentation or multicast address (checked on the address actually connected to); up to 3 redirects; at most `size + 16` bytes; 2 minutes for the whole download. The first candidate whose bytes hash to `blob.sha256` is used.
+- **Timing.** The download happens inside `jobs_submit`, before the job is recorded, so a failed download is a plain error and spends no quota. Allow about 3 minutes for that call.
+- **Privacy.** The file host sees only ciphertext. The key reaches the server only inside the encrypted ContextVM channel, is kept with the pending upload, and is deleted with it on submit or expiry. The server cannot delete the blob from the host.
+
 ## 5. Tools
 
 Arguments are a JSON object. "→" gives the `structuredContent` of a success.
@@ -219,6 +236,7 @@ Arguments are a JSON object. "→" gives the `structuredContent` of a success.
     printers: string[];                                   // queues the user may print to
     formats: Record<string, string[]>;                    // queue → printable MIME types (§2)
     options: Record<string, PrintCapabilities | null>;    // null: CUPS could not describe the queue right now
+    max_blob_bytes: number;                               // largest blob document (§4.1); 0: this server does not download
   }
   ```
 
@@ -228,14 +246,26 @@ Arguments are a JSON object. "→" gives the `structuredContent` of a success.
 
 - **Arguments:**
   - `id`: Uuid.
-  - `size`: integer from 1 to `MAX_BYTES`.
+  - `size`: integer from 1 to `MAX_BYTES`, or to `max_blob_bytes` with `blob`.
   - `digest`: Hex64, the SHA-256 of the whole document.
-- **Returns:** `{ positions: number[] }`, the chunk offsets already stored.
-- **Idempotent.** Repeating the call with the same `id`, `size` and `digest` resumes the upload.
+  - `blob?`: send the document as an encrypted blob (§4.1) instead of in chunks:
+
+    ```ts
+    {
+      urls: string[];  // 1–5 entries, each https://… or blossom:…, at most 2048 characters
+      sha256: Hex64;   // SHA-256 of the ciphertext
+      key: Hex64;      // AES-256-GCM key
+      iv: string;      // 24 lowercase hex characters (12-byte nonce)
+    }
+    ```
+- **Returns:** `{ positions: number[] }`, the chunk offsets already stored (always empty with `blob`).
+- **Idempotent.** Repeating the call with the same `id`, `size`, `digest` and `blob` resumes the upload.
 - **Errors:**
   - `No printer grant`: the account holds no queue.
-  - `Upload conflict`: the same `id` with a different owner, size or digest.
-  - `Upload limit reached`: 3 pending uploads already, or a bad size.
+  - `Upload conflict`: the same `id` with a different owner, size, digest or blob.
+  - `Document too large: this print server takes up to N MiB`: over `MAX_BYTES`, or over `max_blob_bytes` with `blob`.
+  - `This print server does not download documents`: `blob` sent while `max_blob_bytes` is 0.
+  - `Upload limit reached`: 3 pending uploads already.
 
 #### `uploads_put` (user)
 
@@ -249,7 +279,7 @@ Arguments are a JSON object. "→" gives the `structuredContent` of a success.
   - The decoded length is exactly `min(CHUNK_BYTES, size − pos)`.
   - `data` must re-encode to the identical string, so no whitespace or non-canonical padding.
   - Re-sending a stored chunk with identical bytes is a no-op.
-- **Errors:** `No printer grant`, `Upload unavailable` (unknown, expired or not yours), `Invalid chunk`, `Conflicting chunk`.
+- **Errors:** `No printer grant`, `Upload unavailable` (unknown, expired or not yours), `Invalid chunk`, `Conflicting chunk`, `This upload is downloaded by the server, not sent in chunks` (it was begun with `blob`).
 
 #### `jobs_submit` (user)
 
@@ -268,7 +298,7 @@ Arguments are a JSON object. "→" gives the `structuredContent` of a success.
      - `This printer does not support page ranges`, plus page-range parse errors
      - `This printer cannot print borderless`
      - `Choose a paper size to print borderless`
-  4. **Upload.** It must be complete and match the digest (`Upload unavailable`, `Incomplete upload`).
+  4. **Upload.** It must be complete and match the digest (`Upload unavailable`, `Incomplete upload`). A blob upload is downloaded and decrypted here (§4.1): `Could not download the document (<host>: <reason>)`, `Could not download the document: no usable https or blossom: location`, `Could not decrypt the document`.
   5. **Format.** The sniffed format must be one this queue accepts (`<printer> cannot print this file type`).
   6. **Quota.** Jobs created since UTC midnight, excluding `rejected` ones, must be under `daily_jobs` (`Daily job quota reached`). Copies do not count separately.
 - **Result.** The job is committed with status `unknown` **before** it is handed to CUPS. The status then becomes:
@@ -383,7 +413,8 @@ Every owner edit writes an audit row recording the account before and the change
 - **Settings.** Offer only the values listed in `printers_list().options[printer]`. The queue's own `default` values make a good initial selection; omit a key to use the queue default.
 - **Status.** Treat `unknown` as "may or may not print". Show it to the user, poll `jobs_get`, and do not resubmit under a fresh id automatically.
 - **Sign-in.** On `Sign in again`, run the login flow (§3) again and retry the call.
-- **Timeouts.** The reference napplet uses a 20 s timeout per call. CUPS lookups can take up to 10 s.
+- **Timeouts.** The reference napplet uses a 20 s timeout per call, and 200 s for `jobs_submit` of a blob. CUPS lookups can take up to 10 s, plus a second per MiB when handing over a document.
+- **Large files.** Read `max_blob_bytes` from `printers_list` before accepting a file over `MAX_BYTES`. Keep the blob (urls, key, iv) for a retry: beginning the same `id` with a freshly encrypted blob is an `Upload conflict`.
 
 ## 7. Compatibility
 

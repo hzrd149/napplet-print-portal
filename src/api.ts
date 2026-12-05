@@ -1,21 +1,25 @@
-import { cvm, fs, identity, outbox, storage } from '@napplet/sdk';
+import { cvm, fs, identity, outbox, storage, upload } from '@napplet/sdk';
 import { parseServerAddress } from './address.js';
 import { runtimeHasDomain } from './domain-availability.js';
 import { parseRecent, type RecentServer } from './recent.js';
 import { FORMATS, formatOf, sniffFormat } from './formats.js';
-import { CHUNK_BYTES, MAX_BYTES, PROOF_KIND, type Account } from './protocol.js';
+import { MAX_BYTES, PROOF_KIND, type Account } from './protocol.js';
+import { encryptDocument, formatBlossomUri, type BlobRef } from './blob.js';
+
+/** NAP-FS read size: large enough that a big document is not thousands of round trips. */
+const READ_BYTES = 512 * 1024;
 
 export type LoginStep = 'contact' | 'sign' | 'verify';
 
 export function client(address: string, user: string) {
   const server = parseServerAddress(address);
   let initialized = false;
-  async function call<T>(name: string, args: Record<string, unknown> = {}) {
+  async function call<T>(name: string, args: Record<string, unknown> = {}, timeoutMs = 20000) {
     if ((await identity.getPublicKey()) !== user) throw Error('Shell identity changed; reconnect');
     const result = await cvm.callTool(server, name, args, {
       initialize: !initialized,
       payment: 'deny',
-      timeoutMs: 20000,
+      timeoutMs,
     });
     initialized = true;
     const text = result.content?.find((c) => c.type === 'text')?.text;
@@ -52,8 +56,8 @@ export function client(address: string, user: string) {
 /** The shell's NAP-FS picker failed for a reason other than the user cancelling. */
 export class FsPickerUnavailable extends Error {}
 
-/** Pick a document through the shell's NAP-FS file dialog. */
-export async function pickDocument() {
+/** Pick a document through the shell's NAP-FS file dialog; `maxBytes` is the largest the print server and shell can take. */
+export async function pickDocument(maxBytes = MAX_BYTES) {
   let entries;
   try {
     ({ entries } = await fs.pickFile({
@@ -68,11 +72,11 @@ export async function pickDocument() {
   }
   const entry = entries[0];
   if (!entry) throw Error('No file selected');
-  const size = checkSize((await fs.stat(entry.path)).size);
+  const size = checkSize((await fs.stat(entry.path)).size, maxBytes);
   const bytes = new Uint8Array(size);
   let offset = 0;
   while (offset < size) {
-    const read = await fs.read(entry.path, { offset, length: Math.min(CHUNK_BYTES, size - offset) });
+    const read = await fs.read(entry.path, { offset, length: Math.min(READ_BYTES, size - offset) });
     const part = Uint8Array.from(atob(read.data), (c) => c.charCodeAt(0));
     if (!part.length || part.length !== read.bytesRead || read.offset !== offset)
       throw Error('Incomplete file read');
@@ -86,16 +90,46 @@ export async function pickDocument() {
 export const ACCEPT = FORMATS.flatMap((f) => [f.mime, ...f.extensions]).join(',');
 
 /** Read a document from a plain `<input type="file">`, for shells without NAP-FS. */
-export async function readDocumentFile(file: File) {
-  checkSize(file.size);
+export async function readDocumentFile(file: File, maxBytes = MAX_BYTES) {
+  checkSize(file.size, maxBytes);
   return picked(file.name, new Uint8Array(await file.arrayBuffer()));
 }
 
 export type PickedFile = Awaited<ReturnType<typeof picked>>;
 
-function checkSize(size: number | undefined) {
-  if (!size || size > MAX_BYTES) throw Error('Choose a file up to 2 MiB');
+export const mib = (bytes: number) => `${Math.floor((bytes / 1048576) * 10) / 10} MiB`;
+
+function checkSize(size: number | undefined, maxBytes: number) {
+  if (!size) throw Error('That file is empty');
+  if (size > maxBytes) throw Error(`Choose a file up to ${mib(maxBytes)}`);
   return size;
+}
+
+/**
+ * Encrypt a document and hand the ciphertext to the shell's NAP-UPLOAD, for
+ * documents too large to send over ContextVM. The file host sees only
+ * ciphertext; the key goes to the print server over the encrypted CVM channel.
+ */
+export async function uploadBlob(bytes: Uint8Array<ArrayBuffer>, user: string, onProgress: (share: number) => void): Promise<BlobRef> {
+  const sealed = await encryptDocument(bytes);
+  let result = await upload.upload({ data: new Blob([sealed.ciphertext]), mimeType: 'application/octet-stream', noTransform: true });
+  // Large uploads come back `pending`/`uploading`; follow them until they settle.
+  while (result.ok && (result.status === 'pending' || result.status === 'uploading')) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const status = await upload.status(result.uploadId);
+    if (status.bytesTotal) onProgress((status.bytesSent ?? 0) / status.bytesTotal);
+    result = status;
+  }
+  if (!result.ok || result.status !== 'complete')
+    throw Error(`The upload ${result.status === 'cancelled' ? 'was cancelled' : `failed${result.error ? `: ${result.error}` : ''}`}`);
+  if (result.sha256 && result.sha256 !== sealed.sha256) throw Error('The file host changed the upload, so it cannot be printed');
+  const https = [result.url, ...(result.fallbackUrls ?? [])].filter((u): u is string => !!u?.startsWith('https://'));
+  const urls = [...new Set(https)].slice(0, 4);
+  // A BUD-10 URI also lets the server find the blob on the user's other Blossom servers.
+  if (result.rail === 'blossom')
+    urls.push(formatBlossomUri({ sha256: sealed.sha256, extension: '', servers: https.map((u) => new URL(u).origin), authors: [user], size: sealed.ciphertext.length }));
+  if (!urls.length) throw Error('The file host returned no https link for the upload');
+  return { urls, sha256: sealed.sha256, key: sealed.key, iv: sealed.iv };
 }
 
 /** Hash a picked file and identify its format from its bytes, not its name. */

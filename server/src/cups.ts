@@ -50,9 +50,9 @@ export function describeStatus(response: IppResponse) {
 }
 
 /** Socket failures name the socket, so a stopped scheduler is obvious in the log. */
-function unreachable(socketPath: string, error: unknown) {
+function unreachable(socketPath: string, error: unknown, seconds: number) {
   const code = (error as { code?: string; name?: string })?.code ?? (error as { name?: string })?.name;
-  const reason = code === 'TimeoutError' || code === 'ABORT_ERR' ? 'no answer within 10 s' : code ?? String(error);
+  const reason = code === 'TimeoutError' || code === 'ABORT_ERR' ? `no answer within ${seconds} s` : code ?? String(error);
   return Error(`CUPS unreachable at ${socketPath}: ${reason}`, { cause: error });
 }
 
@@ -84,13 +84,15 @@ async function send(
     ],
     data,
   });
+  // 10 s, plus a second per MiB of document so a large Print-Job has time to cross.
+  const seconds = 10 + Math.ceil((data?.length ?? 0) / 1048576);
   const bytes = await new Promise<Buffer>((resolve, reject) => {
     const req = request(
       {
         socketPath,
         path,
         method: 'POST',
-        signal: AbortSignal.timeout(10_000),
+        signal: AbortSignal.timeout(seconds * 1000),
         headers: { Host: 'localhost', 'Content-Type': 'application/ipp', 'Content-Length': body.length },
       },
       (res) => {
@@ -110,7 +112,7 @@ async function send(
       },
     );
     req.on('error', (error) =>
-      reject(/^CUPS /.test(error.message) ? error : unreachable(socketPath, error)),
+      reject(/^CUPS /.test(error.message) ? error : unreachable(socketPath, error, seconds)),
     );
     req.end(body);
   });
