@@ -10,12 +10,19 @@ services:
     environment:
       # Your npub: the server's owner, set on first start only.
       OWNER: ${OWNER:-}
-      # One driverless (IPP Everywhere) queue per printer: name=ipp://address/path, comma-separated.
-      CUPS_PRINTERS: ${CUPS_PRINTERS:?set CUPS_PRINTERS, e.g. office=ipp://192.168.1.50/ipp/print}
+      # Either let the container run its own CUPS, with one driverless (IPP Everywhere)
+      # queue per printer: name=ipp://address/path, comma-separated...
+      CUPS_PRINTERS: ${CUPS_PRINTERS:-}
+      # ...or leave CUPS_PRINTERS empty, mount the host's CUPS below, and name the
+      # host queues to offer (`lpstat -p` lists them), comma-separated.
+      PRINTERS: ${PRINTERS:-}
       RELAY: ${RELAY:-}
       MAX_BLOB_MIB: ${MAX_BLOB_MIB:-50}
     volumes:
       - data:/data # portal.sqlite and server.key, the server's identity: keep it
+      # Host CUPS: mount its socket directory (not the socket file, so a CUPS restart
+      # does not break the mount). Read-only is enough to submit and cancel jobs.
+      # - /run/cups:/run/cups:ro
     # Docker's bridge network reaches LAN printers by IP address or DNS name, but
     # not by mDNS (.local) names; for those, uncomment:
     # network_mode: host

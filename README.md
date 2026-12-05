@@ -25,7 +25,32 @@ docker compose logs print-portal | grep 'Print server:'   # the nprofile to shar
 docker compose run --rm print-portal link                 # a Kehto Paja link that opens the napplet on it
 ```
 
-`CUPS_PRINTERS` is a comma-separated list of `name=uri` pairs. Each URI is the printer's IPP address (`ipp://` or `ipps://`, usually ending in `/ipp/print`); the printer must be on when the container starts, because CUPS asks it for its formats and options. If a printer does not answer after five tries the container starts without that queue and logs why; restart it once the printer is on. `PRINTERS` defaults to the queue names. Docker's bridge network reaches printers by IP address or DNS name; `.local` (mDNS) names need `network_mode: host`. `OWNER` is read on the first start only. The `data` volume holds the database and `server.key`, the server's identity: keep it and back it up, or users must be sent a new address. `RELAY` and `MAX_BLOB_MIB` work as above. `docker compose run --rm print-portal <command>` runs any CLI command (`pubkey`, `printers`, `link`). The container publishes no ports; it needs outbound access to the relays, the printers and, for large documents, HTTPS file hosts. To use the host's CUPS instead, leave `CUPS_PRINTERS` unset, set `PRINTERS`, and mount `/run/cups` into the container. Set `PRINT_PORTAL_IMAGE` to use another image, or run `docker compose up -d --build` to build this checkout.
+`CUPS_PRINTERS` is a comma-separated list of `name=uri` pairs. Each URI is the printer's IPP address (`ipp://` or `ipps://`, usually ending in `/ipp/print`); the printer must be on when the container starts, because CUPS asks it for its formats and options. If a printer does not answer after five tries the container starts without that queue and logs why; restart it once the printer is on. `PRINTERS` defaults to the queue names. Docker's bridge network reaches printers by IP address or DNS name; `.local` (mDNS) names need `network_mode: host`. `OWNER` is read on the first start only. The `data` volume holds the database and `server.key`, the server's identity: keep it and back it up, or users must be sent a new address. `RELAY` and `MAX_BLOB_MIB` work as above. `docker compose run --rm print-portal <command>` runs any CLI command (`pubkey`, `printers`, `link`). The container publishes no ports; it needs outbound access to the relays, the printers and, for large documents, HTTPS file hosts. Set `PRINT_PORTAL_IMAGE` to use another image, or run `docker compose up -d --build` to build this checkout.
+
+#### Use the host's CUPS instead
+
+If the machine already runs CUPS with working queues (`lpstat -p`), the container can print through it instead of running its own. Mount the host's CUPS socket directory and name the queues to offer; leave `CUPS_PRINTERS` unset, so no CUPS starts in the container.
+
+```sh
+lpstat -p                                        # the host's queue names
+```
+
+In `compose.yaml`, uncomment the `/run/cups` volume:
+
+```yaml
+    volumes:
+      - data:/data
+      - /run/cups:/run/cups:ro
+```
+
+Then start it with your queue names:
+
+```sh
+OWNER=npub1... PRINTERS=office docker compose up -d
+docker compose run --rm print-portal printers    # should list the host's queues
+```
+
+Mount the directory, not `cups.sock` itself: CUPS recreates the socket when it restarts, and a mounted file would keep pointing at the old one. Read-only is enough. The socket is usually world-writable (`srw-rw-rw-`), so the container's `bun` user (uid 1000) can use it; if your distribution restricts it, check `ls -l /run/cups/cups.sock`. The server submits as the user `bun` and cancels only the jobs it submitted, which the default CUPS policy allows. If the socket lives elsewhere, mount that directory and set `CUPS_SOCKET` to the socket's path inside the container. The container's startup log says "CUPS is not reachable" when the mount is missing, and names any `PRINTERS` queue the host does not have. With host CUPS, its configuration (drivers, sharing, job retention) is yours to manage.
 
 ### CVM signing key and relays
 
