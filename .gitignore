@@ -10,3 +10,6 @@ coverage
 
 server/.data/
 __pycache__/
+
+# nsyte bunker use writes a copy of the config here
+.nsite/*.backup
