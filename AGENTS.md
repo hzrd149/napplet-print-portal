@@ -29,7 +29,7 @@ cd server && bun test tests/portal.test.ts -t "<test name substring>"
 bun test --test-name-pattern "<name>" tests/guidance.test.mjs
 ```
 
-Run the server: `FIRST_ADMIN=npub1... PRINTERS=office bun run cli serve`. Optional env vars: `RELAY` (comma-separated relay URLs), `DATA_DIR` (default `server/.data/`, which holds `portal.sqlite` and `server.key`), `PRINT_NSEC` (an nsec or hex server key, used by Docker) or `PRINT_NSEC_FILE` (a read-only operator key file), either of which overrides the generated one, `CUPS_SOCKET` (default `/run/cups/cups.sock`) and `MAX_BLOB_MIB` (or `serve --max-blob-mib`; the largest document the server downloads as an encrypted blob, default 50, `0` turns downloads off). The host needs a local CUPS scheduler. Run one process per data directory.
+Run the server: `FIRST_ADMIN=npub1... PRINTERS=office bun run cli serve`. Optional env vars: `RELAYS` (comma-separated CVM relay URLs; `RELAY` is the legacy name), `DATA_DIR` (default `server/.data/`, which holds `portal.sqlite` and `server.key`), `PRINT_NSEC` (an nsec or hex server key, used by Docker) or `PRINT_NSEC_FILE` (a read-only operator key file), either of which overrides the generated one, `CUPS_SOCKET` (default `/run/cups/cups.sock`) and `MAX_BLOB_MIB` (or `serve --max-blob-mib`; the largest document the server downloads as an encrypted blob, default 50, `0` turns downloads off). The host needs a local CUPS scheduler. Run one process per data directory.
 
 `type-check` runs `svelte-check --fail-on-warnings` on the napplet and `tsc` on the server, so Svelte warnings fail it.
 

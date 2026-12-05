@@ -10,7 +10,7 @@ test('serve exits successfully on SIGINT with an offline relay', async () => {
     cwd: join(import.meta.dir, '..'),
     env: {
       ...process.env, DATA_DIR: dir, PRINTERS: 'office', OWNER: 'ab'.repeat(32),
-      RELAY: 'ws://127.0.0.1:1', PRINT_NSEC: undefined, PRINT_NSEC_FILE: undefined,
+      RELAYS: 'ws://127.0.0.1:1', RELAY: undefined, PRINT_NSEC: undefined, PRINT_NSEC_FILE: undefined,
     },
     stdout: 'pipe',
     stderr: 'inherit',

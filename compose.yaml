@@ -16,7 +16,8 @@ services:
       # ...or leave CUPS_PRINTERS empty, mount the host's CUPS below, and name the
       # host queues to offer (`lpstat -p` lists them), comma-separated.
       PRINTERS: ${PRINTERS:-}
-      RELAY: ${RELAY:-}
+      # Comma-separated relays the server listens on for CVM requests (default: two public ones).
+      RELAYS: ${RELAYS:-${RELAY:-}}
       MAX_BLOB_MIB: ${MAX_BLOB_MIB:-50}
       # Optional: the server's own nsec (or hex secret). Leave empty to generate
       # server.key in the data volume on first start.

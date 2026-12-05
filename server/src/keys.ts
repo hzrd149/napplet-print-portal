@@ -10,7 +10,8 @@ import { decode, nprofileEncode } from 'nostr-tools/nip19';
 export const DEFAULT_RELAYS = ['wss://relay.contextvm.org', 'wss://bucket.coracle.social'];
 
 export function resolveRelays(option?: string) {
-  const urls = (option ?? process.env.RELAY ?? '').split(',').map((url) => url.trim()).filter(Boolean);
+  // RELAY is the name v0.1.0 read; empty values (from compose) count as unset.
+  const urls = (option ?? (process.env.RELAYS || process.env.RELAY) ?? '').split(',').map((url) => url.trim()).filter(Boolean);
   if (!urls.length && option === undefined) return DEFAULT_RELAYS;
   if (!urls.length || urls.some(url => !URL.canParse(url) || !/^wss?:\/\//i.test(url)))
     throw Error('Expected a comma-separated list of ws:// or wss:// relay URLs.');

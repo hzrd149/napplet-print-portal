@@ -31,7 +31,7 @@ test('serve subscribes without publishing and uses the invitation printed by pub
   const secret = generateSecretKey();
   const url = `ws://127.0.0.1:${relay.port}`;
   const cli = [process.execPath, join(import.meta.dir, '../src/cli.ts')];
-  const env = { ...process.env, DATA_DIR: dir, PRINT_NSEC_FILE: join(dir, 'unused'), RELAY: 'invalid' };
+  const env = { ...process.env, DATA_DIR: dir, PRINT_NSEC_FILE: join(dir, 'unused'), RELAYS: 'invalid', RELAY: undefined };
   let child;
   try {
     writeFileSync(keyFile, nsecEncode(secret), { mode: 0o600 });

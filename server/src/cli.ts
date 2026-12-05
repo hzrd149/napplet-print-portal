@@ -12,7 +12,7 @@ function cvmCommand() {
   return new Command()
     .option('--key-file <path:string>', 'Read the CVM signing key from a file (overrides PRINT_NSEC_FILE).')
     .option('--cvm-key <secret:string>', 'Use an nsec or hex signing key directly; prefer --key-file to keep secrets out of argv.')
-    .option('--relays <urls:string>', 'Comma-separated ws:// or wss:// relay URLs (overrides RELAY).');
+    .option('--relays <urls:string>', 'Comma-separated ws:// or wss:// relay URLs (overrides RELAYS).');
 }
 
 cli.action(() => { cli.showHelp(); })
