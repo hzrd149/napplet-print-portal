@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0220" />
+    <meta name="description" content="A cyberpunk VR print terminal for the Nostr print portal" />
+    <title>Print Portal VR</title>
+  </head>
+  <body>
+    <div id="world"></div>
+    <div id="backdrop" aria-hidden="true"><div class="sun"></div><div class="grid"></div></div>
+    <main id="boot"></main>
+    <div id="hud" hidden>
+      <p id="hint">Drag to look around · Drag a data shard into the printer · Throw job cards in the shredder</p>
+      <div class="hud-buttons">
+        <button id="hud-terminal" type="button">TERMINAL</button>
+        <button id="hud-vr" type="button" hidden>ENTER VR</button>
+      </div>
+    </div>
+    <div id="dropping" hidden><span>DROP FILES TO STAGE THEM</span></div>
+    <input id="file" type="file" multiple hidden />
+    <input id="folder" type="file" webkitdirectory multiple hidden />
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

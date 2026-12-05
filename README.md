@@ -93,6 +93,10 @@ bun run cli link
 
 It prints `https://kehto.github.io/web/paja/?intent=napplet%3Aprint%2Fopen%3Fserver%3Dnprofile1…&naddr=naddr1…`. Pass `--napplet <naddr|nevent>` to open a different build. Use `--paja <url>` to point at another Paja runtime, for example a local `http://127.0.0.1:5197/`. The command takes the same `--key-file` and `--relays` options as `pubkey`.
 
+## Use the VR portal
+
+`vr-portal/` is a cyberpunk WebXR client for the same server, for a Meta Quest, a SteamVR headset, a phone or a desktop. Run `bun run dev:vr` (or `VR_HTTPS=1 bun run dev:vr -- --host` to reach it from a headset on the LAN), sign in with a signer app QR, a bunker, an extension or a key, paste the server nprofile, stage documents, and press **ENTER VR** or **ENTER 3D**. In the station, drop a document shard into the printer, press PRINT, and throw job cards into the shredder to cancel them. `bun run build:vr` writes a static site to `vr-portal/dist/`. See [`vr-portal/README.md`](vr-portal/README.md).
+
 ## Integrate
 
 Other napplets, clients and servers can speak the same protocol: [`specs/cvm-print-portal.md`](specs/cvm-print-portal.md) specifies every CVM tool, its arguments, results, errors and access level, plus the login proof and the upload flow.

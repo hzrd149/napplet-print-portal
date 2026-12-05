@@ -4,10 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A private print service in two parts that share one protocol:
+A private print service in three parts that share one protocol:
 
 - **`server/`**: a Bun + SQLite ContextVM (CVM) server. It runs on a small machine attached to a printer. It connects *outbound* to Nostr relays, to the local CUPS Unix socket and, for large documents, over HTTPS to the file host holding the encrypted blob (never to loopback or private addresses). It serves no HTTP and never announces itself (`isAnnouncedServer: false`); clients need its nprofile, which it prints on startup.
 - **`napplet/src/`**: a Svelte 5 NIP-5D napplet (sandboxed iframe) that queues print jobs (PDF, images, PostScript, plain text) on that server over NAP-CVM.
+- **`vr-portal/`**: a standalone three.js WebXR web app (Meta Quest, SteamVR, phones, desktop) that talks to the same server over ContextVM directly, with applesauce for accounts, signers and relays. It covers the user flow only: no admin or owner tools.
 
 Access is an **npub allowlist**. Only enabled rows in the `users` table may log in. One owner, set by `OWNER` on every start and never stored, manages accounts and roles; delegated admins manage print jobs and per-queue printer access.
 
@@ -17,7 +18,8 @@ Access is an **npub allowlist**. Only enabled rows in the `users` table may log 
 bun install --frozen-lockfile
 bun run dev                     # napplet in Kehto Paja (live CVM relays; PAJA_RELAYS, VITE_PORT, VITE_PRINT_SERVER, PAJA_NO_OPEN=1)
 bun run dev:server              # server with bun --watch (needs PRINTERS; pass the owner npub or set OWNER)
-bun run verify                  # test:guidance + test:server + test:napplet + type-check + build
+bun run dev:vr                  # VR portal on :5180 (VR_HTTPS=1 and `-- --host` for a headset on the LAN)
+bun run verify                  # test:guidance + test:server + test:napplet + test:vr + type-check + build + build:vr
 bun run test:conformance        # build, then run napplet-conformance on napplet/dist/ (real Chromium)
 bun run test:conformance:ui     # same, with a live runtime UI
 bun run cli pubkey   # print the server nprofile
@@ -46,6 +48,8 @@ Run the server: `FIRST_ADMIN=npub1... PRINTERS=office bun run cli serve`. Option
 - `portal.ts` (`Portal`) holds all state and policy: the schema (`users`, `uploads`, `chunks`, `jobs`, `audit`), allowlist checks (`user()` throws unless the account exists and is enabled), admin edits with an audit row, and the protected owner invariant, which is checked inside the edit transaction. Admin rights and print rights are separate. `users.printers` is a comma-separated queue grant, so the owner cannot print until they grant themselves a queue. `grant()` (tool `admin_printers_grant`) lets any admin toggle one queue for one existing account, with an audit row; only the owner may change the owner's grants. `admin_printers_list` returns queue stats and a page of accounts with their grants.
 - `blob.ts` downloads blob documents (`makeDownloader`): candidates from the given URLs, BUD-10 server hints and the author's BUD-03 list (kind 10063 through the relay pool), HTTPS only, through a DNS lookup that refuses non-public addresses (`publicLookup`), byte-capped, hash-checked, 2 minutes in all. `Portal` takes it as `BlobPolicy` (null when downloads are off), so tests inject a fake.
 - `cups.ts` sends IPP over HTTP directly on the local Unix socket using a pure JS codec. It lists queues, reads each queue's `document-format-supported`, and submits documents without a subprocess. `server/scripts/cups.test.ts` exercises a private, throwaway `cupsd` with a paused null queue.
+
+**VR portal** (`vr-portal/`, see its README). `src/main.ts` is a 2D boot terminal: applesauce `AccountManager` sign-in (nostrconnect QR through `wss://bucket.coracle.social`, bunker URL or camera-scanned bunker QR, NIP-07, nsec), the server nprofile, and document staging. Then it launches the three.js station in WebXR or with mouse and touch. `src/cvm.ts` (`PrintClient`) connects with `NostrClientTransport` and a throwaway `PrivateKeySigner` as the CVM session key; the user's signer signs only the kind-21316 proof, and the client signs in again when a tool returns `Sign in again`. Large documents go through `src/blossom.ts` (blossom-client-sdk, the user's kind-10063 servers, fallback `blossom.primal.net`) with `encryptDocument` from `napplet/src/blob.ts`. `src/session.ts` holds the state and actions without three.js; `src/scene/` renders them (`input.ts` is the shared pointer model for mouse, touch, controllers and hands; `panel.ts` draws canvas holo panels). The `vr-portal/` package imports the shared `napplet/src/` modules the way the server does, so the same purity rule applies. Its tests run `PrintClient` against the real `makeServer` tools over `InMemoryTransport`. Three.js raycasts `Line` objects within a metre by default; `Pointer` lowers that threshold so outlines cannot steal clicks.
 
 **Public spec.** `specs/cvm-print-portal.md` documents every CVM tool (arguments, results, errors, access) for third-party clients and servers. Update it in the same commit whenever a tool, its schema, a limit or an error message in `cvm.ts`, `portal.ts` or the shared `napplet/src/` modules changes.
 

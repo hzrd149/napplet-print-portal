@@ -6,27 +6,32 @@
   "type": "module",
   "workspaces": [
     "server",
-    "napplet"
+    "napplet",
+    "vr-portal"
   ],
   "trustedDependencies": [
     "esbuild"
   ],
   "scripts": {
     "dev": "bun run --cwd napplet dev",
+    "dev:vr": "bun run --cwd vr-portal dev",
     "cli": "bun run --cwd server cli",
     "dev:server": "bun run --cwd server dev",
     "dev:vite": "bun run --cwd napplet dev:vite",
     "build": "bun run --cwd napplet build",
+    "build:vr": "bun run --cwd vr-portal build",
     "deploy": "bun run --cwd napplet deploy",
+    "deploy:vr": "bun run --cwd vr-portal deploy",
     "preview": "bun run --cwd napplet preview",
-    "type-check": "bun run --cwd napplet type-check && bun run --cwd server type-check",
-    "verify": "bun run test:guidance && bun run test:server && bun run test:napplet && bun run type-check && bun run build",
+    "type-check": "bun run --cwd napplet type-check && bun run --cwd server type-check && bun run --cwd vr-portal type-check",
+    "verify": "bun run test:guidance && bun run test:server && bun run test:napplet && bun run test:vr && bun run type-check && bun run build && bun run build:vr",
     "test:guidance": "bun test tests/guidance.test.mjs",
     "test:server": "bun run --cwd server test",
     "test:cups": "bun run --cwd server test:cups",
     "test:conformance": "bun run --cwd napplet test:conformance",
     "test:conformance:ui": "bun run --cwd napplet test:conformance:ui",
-    "test:napplet": "bun run --cwd napplet test"
+    "test:napplet": "bun run --cwd napplet test",
+    "test:vr": "bun run --cwd vr-portal test"
   },
   "packageManager": "bun@1.4.5",
   "license": "MIT",
