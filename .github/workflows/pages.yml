@@ -1,0 +1,53 @@
+name: VR portal on GitHub Pages
+
+# Builds vr-portal/ and publishes it to GitHub Pages. The build uses a
+# relative base, so it works under /napplet-print-portal/ as it does on its
+# nsite (bun run deploy:vr). Pages serves HTTPS, which WebXR and the camera
+# scanner need.
+on:
+  push:
+    branches: [master]
+    paths:
+      - vr-portal/**
+      - napplet/src/**
+      - package.json
+      - bun.lock
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: bun run test:vr
+      - run: bun run --cwd vr-portal type-check
+      - run: bun run build:vr
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: vr-portal/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

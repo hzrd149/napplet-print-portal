@@ -16,6 +16,8 @@ WebXR only works in a secure context, so a headset needs HTTPS (or `localhost` t
 
 Publish it as an nsite named `print-vr` (configured in `.nsite/config.json`) with `bun run deploy:vr`. Signing goes through the user's nsyte bunker, so the user has to approve it, and `bun run --cwd vr-portal deploy:dry` previews the deploy. The deploy passes `--skip-secrets-scan` on purpose: in the built bundle, nsyte's scan flags the bunker:// help text, secp256k1 constants and minified token identifiers as secrets.
 
+Every push to `master` that touches the VR portal or the shared modules also publishes it to GitHub Pages at https://hzrd149.github.io/napplet-print-portal/ (`.github/workflows/pages.yml`), after its tests and type-check pass.
+
 `?server=nprofile1…` fills in the server address. With a saved identity, it also connects right away.
 
 ## Flow
