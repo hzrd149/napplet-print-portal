@@ -9,8 +9,9 @@ COPY server/package.json server/
 RUN bun install --frozen-lockfile --production --linker hoisted --filter @napplet-print-portal/server
 
 FROM oven/bun:${BUN_VERSION}-debian
+# Install the full CUPS package for driverless raster conversion (rastertopwg).
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends cups-daemon cups-client cups-core-drivers cups-filters cups-ipp-utils ghostscript ca-certificates \
+  && apt-get install -y --no-install-recommends cups cups-ipp-utils ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=deps /app/node_modules node_modules
