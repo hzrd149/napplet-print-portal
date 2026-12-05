@@ -18,6 +18,9 @@ services:
       PRINTERS: ${PRINTERS:-}
       RELAY: ${RELAY:-}
       MAX_BLOB_MIB: ${MAX_BLOB_MIB:-50}
+      # Optional: the server's own nsec (or hex secret). Leave empty to generate
+      # server.key in the data volume on first start.
+      PRINT_NSEC: ${PRINT_NSEC:-}
     volumes:
       - data:/data # portal.sqlite and server.key, the server's identity: keep it
       # Host CUPS: mount its socket directory (not the socket file, so a CUPS restart

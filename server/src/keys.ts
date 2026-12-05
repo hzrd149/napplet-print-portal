@@ -1,5 +1,5 @@
-// Server identity: the Nostr secret key in server/.data/server.key (created on
-// first run), the relays it listens on, and the nprofile clients connect with.
+// Server identity: the Nostr secret key from --cvm-key, --key-file, PRINT_NSEC,
+// PRINT_NSEC_FILE or else server/.data/server.key (created on first run), the relays it listens on, and the nprofile clients connect with.
 // `bun src/keys.ts` prints that nprofile (used by dev.mjs).
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -40,7 +40,14 @@ export function loadServerKey(options: { cvmKey?: string; keyFile?: string } = {
   if (options.cvmKey !== undefined && options.keyFile !== undefined)
     throw Error('Choose either --cvm-key or --key-file.');
   if (options.cvmKey !== undefined) return parseIdentity(options.cvmKey.trim(), '--cvm-key');
-  const nsecFile = options.keyFile ?? process.env.PRINT_NSEC_FILE;
+  // Empty values count as unset, so compose files can pass `${PRINT_NSEC:-}` through.
+  const envKey = process.env.PRINT_NSEC?.trim() || undefined;
+  const envFile = process.env.PRINT_NSEC_FILE || undefined;
+  if (options.keyFile === undefined && envKey !== undefined) {
+    if (envFile !== undefined) throw Error('Set either PRINT_NSEC or PRINT_NSEC_FILE, not both.');
+    return parseIdentity(envKey, 'PRINT_NSEC');
+  }
+  const nsecFile = options.keyFile ?? envFile;
   // Operator-supplied credentials are read-only and take precedence over the
   // generated identity. Never chmod, copy, or replace a systemd credential.
   if (nsecFile !== undefined) return parseIdentity(readFileSync(nsecFile, 'utf8').trim(), nsecFile);
