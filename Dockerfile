@@ -9,7 +9,7 @@ RUN bun install --frozen-lockfile --production --linker hoisted --filter @napple
 
 FROM oven/bun:${BUN_VERSION}-debian
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends cups-daemon cups-client cups-filters cups-ipp-utils ghostscript ca-certificates \
+  && apt-get install -y --no-install-recommends cups-daemon cups-client cups-core-drivers cups-filters cups-ipp-utils ghostscript ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=deps /app/node_modules node_modules
