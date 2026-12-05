@@ -62,7 +62,7 @@ test('rejects retired app-owned bootstrap and probing APIs', () => {
 });
 
 test('keeps normal Nostr examples OUTBOX-first', () => {
-  const main = sources.get('src/main.ts');
+  const main = sources.get('napplet/src/main.ts');
   const patterns = ['query', 'subscribe', 'publish'].map(
     (operation) => new RegExp(['relay', operation].join('\\.') + '\\s*\\('),
   );
@@ -81,7 +81,7 @@ test('keeps normal Nostr examples OUTBOX-first', () => {
     assert.match(example, directCallPatterns[index]);
   }
   for (const [path, source] of sources) {
-    if (!path.startsWith('src/')) continue;
+    if (!path.startsWith('napplet/src/')) continue;
     for (const pattern of directCallPatterns) assert.doesNotMatch(source, pattern, path);
   }
 
@@ -105,7 +105,7 @@ test('ships no forked skill body, points agents at skills.sh, and keeps manifest
     assert.doesNotMatch(source, retiredInstallers, path);
   }
 
-  const viteConfig = sources.get('vite.config.ts');
+  const viteConfig = sources.get('napplet/vite.config.ts');
   assert.match(viteConfig, /artifactMode:\s*'single-file'/);
   // `requires` is allowed once a product has a core task that cannot run
   // without a domain, but it must stay a list of bare domain names.
@@ -118,7 +118,7 @@ test('ships no forked skill body, points agents at skills.sh, and keeps manifest
     }
   }
   assert.doesNotMatch(viteConfig, /\bconfigSchema\b/);
-  assert.equal(sources.has('config.schema.json'), false);
+  assert.equal(sources.has('napplet/config.schema.json'), false);
   const retiredSingleFilePlugin = new RegExp(['vite-plugin', 'singlefile'].join('-'));
   for (const source of sources.values()) assert.doesNotMatch(source, retiredSingleFilePlugin);
 });
@@ -163,7 +163,7 @@ test('keeps deferred domains out of active package surfaces', () => {
 });
 
 test('treats injected optional-domain absence as a normal state', async () => {
-  const helperSource = await readFile(join(root, 'src/domain-availability.ts'), 'utf8');
+  const helperSource = await readFile(join(root, 'napplet/src/domain-availability.ts'), 'utf8');
   const compiled = ts.transpileModule(helperSource, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
@@ -179,21 +179,21 @@ test('treats injected optional-domain absence as a normal state', async () => {
 
   // Product code may replace every demo control; it must keep gating optional
   // domains through the injected-namespace check instead of a probe API.
-  const main = sources.get('src/main.ts');
+  const main = sources.get('napplet/src/main.ts');
   assert.match(main, /from '\.\/domain-availability\.js'/);
   assert.match(main, /runtimeHasDomain\(/);
 });
 
 test('keeps the applet layout contract: no title header, frame-filling root', () => {
-  const html = sources.get('index.html');
+  const html = sources.get('napplet/index.html');
   const title = html.match(/<title>([^<]*)<\/title>/)?.[1]?.trim();
-  assert.ok(title, 'index.html keeps a <title> for metadata');
+  assert.ok(title, 'napplet/index.html keeps a <title> for metadata');
   const escaped = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // The runtime shows the napplet's name; do not repeat it as a heading.
   assert.doesNotMatch(html, new RegExp(`<h[1-6][^>]*>\\s*${escaped}\\s*<`));
   assert.doesNotMatch(html, /class="[^"]*\b(?:masthead|eyebrow|hero)\b/);
 
-  const css = sources.get('src/styles.css');
+  const css = sources.get('napplet/src/styles.css');
   assert.doesNotMatch(css, /\bbody\s*\{[^}]*min-width/);
   assert.match(css, /html,\s*body,\s*#app\s*\{[^}]*height:\s*100%/);
 });

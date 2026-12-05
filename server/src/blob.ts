@@ -3,7 +3,7 @@ import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
 import { request } from 'node:https';
 import { BlockList, isIP } from 'node:net';
 import { verifyEvent, type NostrEvent } from 'nostr-tools/pure';
-import { blossomUrl, parseBlossomUri, type BlobRef } from '../../src/blob.ts';
+import { blossomUrl, parseBlossomUri, type BlobRef } from '../../napplet/src/blob.ts';
 import { errorText } from './portal.ts';
 
 /** Downloads a document's ciphertext; `Portal` takes one so tests can stay offline. */

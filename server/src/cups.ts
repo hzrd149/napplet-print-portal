@@ -19,7 +19,7 @@ import {
   type Choice,
   type PrintCapabilities,
   type PrintOptions,
-} from '../../src/print-options.ts';
+} from '../../napplet/src/print-options.ts';
 import { PrintRejected, type Queue } from './portal.ts';
 
 // CUPS extension outside the codec's enum of standard IPP operations.

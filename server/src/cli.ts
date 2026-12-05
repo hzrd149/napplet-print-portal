@@ -1,7 +1,7 @@
 import { Command } from '@cliffy/command';
 import { listQueues } from './cups.ts';
 import { loadServerKey, resolveRelays, serverAddress } from './keys.ts';
-import { NAPPLET_NADDR, PAJA_URL, pajaIntentLink } from '../../src/intent.ts';
+import { NAPPLET_NADDR, PAJA_URL, pajaIntentLink } from '../../napplet/src/intent.ts';
 
 process.umask(0o077);
 const cli = new Command()

@@ -8,6 +8,7 @@
     "start": "bun src/cli.ts serve",
     "dev": "bun --watch src/cli.ts serve",
     "pubkey": "bun src/cli.ts pubkey",
+    "test:cups": "bun test scripts/cups.test.ts",
     "test": "bun test ./tests",
     "type-check": "bun run --bun tsc -p ."
   },

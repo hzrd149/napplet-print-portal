@@ -1,10 +1,10 @@
 import { Database } from 'bun:sqlite';
 import { createHash } from 'node:crypto';
-import { CHUNK_BYTES, MAX_BYTES, TERMINAL_JOB_STATUSES, type Account, type Job } from '../../src/protocol.ts';
-import { FORMATS, PDF, sniffFormat } from '../../src/formats.ts';
-import { checkOptions, type PrintCapabilities, type PrintOptions } from '../../src/print-options.ts';
-import { npub, shortKey } from '../../src/names.ts';
-import { decryptDocument, TAG_BYTES, type BlobRef } from '../../src/blob.ts';
+import { CHUNK_BYTES, MAX_BYTES, TERMINAL_JOB_STATUSES, type Account, type Job } from '../../napplet/src/protocol.ts';
+import { FORMATS, PDF, sniffFormat } from '../../napplet/src/formats.ts';
+import { checkOptions, type PrintCapabilities, type PrintOptions } from '../../napplet/src/print-options.ts';
+import { npub, shortKey } from '../../napplet/src/names.ts';
+import { decryptDocument, TAG_BYTES, type BlobRef } from '../../napplet/src/blob.ts';
 import type { Downloader } from './blob.ts';
 
 /** A short npub for console lines, matching what the napplet shows for the account. */

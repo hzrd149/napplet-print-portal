@@ -9,7 +9,7 @@ import {
   mediaSize,
   NO_CAPABILITIES,
   parsePageRanges,
-} from '../../src/print-options.ts';
+} from '../../napplet/src/print-options.ts';
 
 const range = (lo: number, hi: number) => {
   const b = new Uint8Array(8);

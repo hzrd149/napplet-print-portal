@@ -6,8 +6,8 @@ import { InMemoryTransport } from '@contextvm/mcp-sdk/inMemory.js';
 import { generateSecretKey, getPublicKey, finalizeEvent } from 'nostr-tools/pure';
 import { Portal, PrintRejected } from '../src/portal.ts';
 import { makeServer } from '../src/cvm.ts';
-import { PROOF_KIND } from '../../src/protocol.ts';
-import { NO_CAPABILITIES, type PrintCapabilities, type PrintOptions } from '../../src/print-options.ts';
+import { PROOF_KIND } from '../../napplet/src/protocol.ts';
+import { NO_CAPABILITIES, type PrintCapabilities, type PrintOptions } from '../../napplet/src/print-options.ts';
 
 const office: PrintCapabilities = {
   ...NO_CAPABILITIES,

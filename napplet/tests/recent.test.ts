@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { forget, MAX_RECENT, parseRecent, remember } from '../../src/recent.ts';
+import { forget, MAX_RECENT, parseRecent, remember } from '../src/recent.ts';
 
 const hex = (n: number) => n.toString(16).padStart(64, '0');
 

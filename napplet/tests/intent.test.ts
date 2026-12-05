@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import { serverAddress } from '../../src/address.ts';
+import { serverAddress } from '../src/address.ts';
 import { decode } from 'nostr-tools/nip19';
-import { intentServer, NAPPLET_NADDR, PAJA_URL, pajaIntentLink, PRINT_OPEN, printOpenUri } from '../../src/intent.ts';
+import { intentServer, NAPPLET_NADDR, PAJA_URL, pajaIntentLink, PRINT_OPEN, printOpenUri } from '../src/intent.ts';
 
 const pubkey = 'ab'.repeat(32);
 const nprofile = serverAddress({ pubkey, relays: ['wss://relay.example.com'] });

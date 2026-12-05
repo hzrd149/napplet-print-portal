@@ -3,8 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cups, listQueues } from '../server/src/cups.ts';
-import { PrintRejected } from '../server/src/portal.ts';
+import { cups, listQueues } from '../src/cups.ts';
+import { PrintRejected } from '../src/portal.ts';
 
 test('private scheduler: discover, print, recover missing receipt, cancel', async () => {
   const root = mkdtempSync(join(tmpdir(), 'portal-cups-'));

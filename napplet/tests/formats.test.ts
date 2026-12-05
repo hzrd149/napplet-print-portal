@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { describe, FORMATS, sniffFormat } from '../../src/formats.ts';
+import { describe, FORMATS, sniffFormat } from '../src/formats.ts';
 
 const bytes = (...parts: (string | number[])[]) =>
   new Uint8Array(parts.flatMap((p) => (typeof p === 'string' ? Array.from(new TextEncoder().encode(p)) : p)));

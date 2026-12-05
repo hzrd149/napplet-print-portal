@@ -12,7 +12,7 @@ Read the smallest set that covers the change.
 | Pre-merge checklist | `docs/authoring-checklist.md` |
 | Conformance testing | `bun run test:conformance` / `:ui` (see README) |
 | Agent workflow | `bunx --bun skills add napplet/napplet`, then the `napplet-make` skill |
-| Layout and visual contract | `napplet-ui` skill; `src/styles.css` header comment |
+| Layout and visual contract | `napplet-ui` skill; `napplet/src/styles.css` header comment |
 
 The upstream napplet SDK is alpha. Treat current package README files and the
 living NIP-5D/NAP sources as more authoritative than assumptions copied into

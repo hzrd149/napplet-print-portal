@@ -66,7 +66,7 @@ The `napplet-ui` skill carries the full contract and the four-frame check.
 
 The starter treats the napplet surface like app chrome: static text does not
 show accidental selection highlights by default. The default is plain CSS in
-`src/styles.css`, not a shell or protocol rule.
+`napplet/src/styles.css`, not a shell or protocol rule.
 
 Use one of these app-local overrides when copy/select behavior is part of the
 napplet UX:

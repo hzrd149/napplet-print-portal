@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { MAX_NAME, npub, profileName, shortKey } from '../../src/names.ts';
+import { MAX_NAME, npub, profileName, shortKey } from '../src/names.ts';
 
 test('profileName picks the first usable field and sanitizes it', () => {
   expect(profileName(null)).toBe('');

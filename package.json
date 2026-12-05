@@ -1,46 +1,36 @@
 {
-  "name": "napplet-print-portal",
+  "name": "print-portal",
   "version": "0.1.0",
   "description": "Private PDF print portal over ContextVM",
   "private": true,
   "type": "module",
-  "workspaces": ["server"],
-  "trustedDependencies": ["esbuild"],
+  "workspaces": [
+    "server",
+    "napplet"
+  ],
+  "trustedDependencies": [
+    "esbuild"
+  ],
   "scripts": {
-    "dev": "bun scripts/dev.mjs",
+    "dev": "bun run --cwd napplet dev",
     "cli": "bun run --cwd server cli",
     "dev:server": "bun run --cwd server dev",
-    "dev:vite": "bun run --bun vite --host 127.0.0.1",
-    "build": "bun run --bun vite build",
-    "deploy": "bun run build && bun scripts/deploy.ts",
-    "preview": "bun run --bun vite preview --host 127.0.0.1",
-    "type-check": "bun run --bun svelte-check --tsconfig ./tsconfig.json --fail-on-warnings && bun run --cwd server type-check",
-    "verify": "bun run test:guidance && bun run test:server && bun run type-check && bun run build",
+    "dev:vite": "bun run --cwd napplet dev:vite",
+    "build": "bun run --cwd napplet build",
+    "deploy": "bun run --cwd napplet deploy",
+    "preview": "bun run --cwd napplet preview",
+    "type-check": "bun run --cwd napplet type-check && bun run --cwd server type-check",
+    "verify": "bun run test:guidance && bun run test:server && bun run test:napplet && bun run type-check && bun run build",
     "test:guidance": "bun test tests/guidance.test.mjs",
     "test:server": "bun run --cwd server test",
-    "test:cups": "bun test scripts/cups.test.ts",
-    "test:conformance": "bun run build && bun run --bun napplet-conformance ./dist",
-    "test:conformance:ui": "bun run --bun napplet-conformance --ui . --exec \"bun run build --watch\""
-  },
-  "dependencies": {
-    "@napplet/sdk": "^0.39.0",
-    "pdfjs-dist": "^6.5.438",
-    "svelte": "^5.60.2"
-  },
-  "devDependencies": {
-    "@contextvm/mcp-sdk": "^1.30.0",
-    "@contextvm/sdk": "^0.14.4",
-    "@kehto/cli": "^0.8.3",
-    "@napplet/conformance-cli": "^0.7.8",
-    "@napplet/core": "^0.45.0",
-    "@napplet/nap": "^0.45.0",
-    "@napplet/vite-plugin": "^0.18.0",
-    "@sveltejs/vite-plugin-svelte": "^7.3.3",
-    "nostr-tools": "^2.26.1",
-    "svelte-check": "^4.7.9",
-    "typescript": "^6.0.3",
-    "vite": "^8.4.1"
+    "test:cups": "bun run --cwd server test:cups",
+    "test:conformance": "bun run --cwd napplet test:conformance",
+    "test:conformance:ui": "bun run --cwd napplet test:conformance:ui",
+    "test:napplet": "bun run --cwd napplet test"
   },
   "packageManager": "bun@1.4.5",
-  "license": "MIT"
+  "license": "MIT",
+  "devDependencies": {
+    "typescript": "^6.0.3"
+  }
 }

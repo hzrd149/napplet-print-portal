@@ -5,7 +5,7 @@ import { NostrServerTransport } from '@contextvm/sdk/transport';
 import { PrivateKeySigner } from '@contextvm/sdk/signer';
 import { ApplesauceRelayPool } from '@contextvm/sdk/relay';
 import { EncryptionMode } from '@contextvm/sdk/core';
-import { parsePubkey } from '../../src/address.ts';
+import { parsePubkey } from '../../napplet/src/address.ts';
 import { DATA_DIR, resolveRelays, loadServerKey, serverAddress } from './keys.ts';
 import { Portal, who, type BlobPolicy } from './portal.ts';
 import { makeDownloader, relayServerList } from './blob.ts';

@@ -2,7 +2,7 @@ import { McpServer } from '@contextvm/mcp-sdk/server/mcp.js';
 import { verifyEvent } from 'nostr-tools/pure';
 import { z } from 'zod';
 import { randomBytes } from 'node:crypto';
-import { CHUNK_BYTES, PROOF_KIND } from '../../src/protocol.ts';
+import { CHUNK_BYTES, PROOF_KIND } from '../../napplet/src/protocol.ts';
 import { errorText, who, type Portal } from './portal.ts';
 
 /** Errors a refusal throws on purpose; anything else is a bug worth a stack trace. */

@@ -9,10 +9,10 @@ import {
   formatBlossomUri,
   parseBlossomUri,
   type BlobRef,
-} from '../../src/blob.ts';
+} from '../../napplet/src/blob.ts';
 import { candidates, isPublicAddress, makeDownloader, publicLookup } from '../src/blob.ts';
 import { Portal, type Queue } from '../src/portal.ts';
-import { NO_CAPABILITIES } from '../../src/print-options.ts';
+import { NO_CAPABILITIES } from '../../napplet/src/print-options.ts';
 
 const hash = 'ab'.repeat(32);
 const author = 'cd'.repeat(32);
