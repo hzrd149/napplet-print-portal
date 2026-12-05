@@ -14,6 +14,19 @@ bun run cli serve npub1... --printers office
 
 Replace the placeholders with your own Nostr public key and configured queue name(s). `bun run cli --help` lists the commands; `pubkey` prints the server address. For watch mode, use `PRINTERS=office bun run dev:server npub1...`. The positional key takes precedence over `OWNER` and the legacy `FIRST_ADMIN`. Ownership is recorded once per database. On the first start after upgrading an existing database, supply an existing enabled administrator as owner. Later starts need no owner argument, and supplying a different key does not transfer ownership. `PRINTERS` is a comma-separated allowlist. `RELAY` optionally selects comma-separated relay URLs; `DATA_DIR` sets the private database/key directory (default `server/.data/`). `PRINT_NSEC_FILE` optionally supplies the server key from a protected file; `CUPS_SOCKET` defaults to `/run/cups/cups.sock`. `MAX_BLOB_MIB` (or `--max-blob-mib`) sets the largest document the server downloads as an encrypted blob, default 50; `0` turns downloads off and limits files to 2 MiB. Downloads use HTTPS only and never reach loopback or private addresses. The server logs its activity to the terminal: logins, every request and each refusal, each job's handoff to CUPS with the reason for a rejection or unconfirmed handoff, status changes with CUPS's reasons, and CUPS lookups that failed. The ContextVM SDK adds its own JSON lines. Run one process per data directory. Back up the database and key securely when stopped. Do not expose CUPS to the internet.
 
+### Run with Docker
+
+The image bundles its own CUPS scheduler, reachable only through a Unix socket inside the container, and creates one driverless (IPP Everywhere) queue for each network printer you name. GitHub Actions builds it for `linux/amd64` and `linux/arm64` and publishes it to GHCR. On the machine that will run it:
+
+```sh
+curl -O https://raw.githubusercontent.com/hzrd149/napplet-print-portal/master/compose.yaml   # or use this checkout
+OWNER=npub1... CUPS_PRINTERS=office=ipp://192.168.1.50/ipp/print docker compose up -d
+docker compose logs print-portal | grep 'Print server:'   # the nprofile to share
+docker compose run --rm print-portal link                 # a Kehto Paja link that opens the napplet on it
+```
+
+`CUPS_PRINTERS` is a comma-separated list of `name=uri` pairs. Each URI is the printer's IPP address (`ipp://` or `ipps://`, usually ending in `/ipp/print`); the printer must be on when the container starts, because CUPS asks it for its formats and options. If a printer does not answer after five tries the container starts without that queue and logs why; restart it once the printer is on. `PRINTERS` defaults to the queue names. Docker's bridge network reaches printers by IP address or DNS name; `.local` (mDNS) names need `network_mode: host`. `OWNER` is read on the first start only. The `data` volume holds the database and `server.key`, the server's identity: keep it and back it up, or users must be sent a new address. `RELAY` and `MAX_BLOB_MIB` work as above. `docker compose run --rm print-portal <command>` runs any CLI command (`pubkey`, `printers`, `link`). The container publishes no ports; it needs outbound access to the relays, the printers and, for large documents, HTTPS file hosts. To use the host's CUPS instead, leave `CUPS_PRINTERS` unset, set `PRINTERS`, and mount `/run/cups` into the container. Set `PRINT_PORTAL_IMAGE` to use another image, or run `docker compose up -d --build` to build this checkout.
+
 ### CVM signing key and relays
 
 Pass the same options to `serve` and `pubkey` to run the service and print its invitation address:

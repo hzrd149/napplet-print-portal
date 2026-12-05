@@ -1,0 +1,24 @@
+# The print server with its own CUPS scheduler. See README.md, "Run with Docker".
+services:
+  print-portal:
+    # Use the published image, or build this checkout with `docker compose up --build`.
+    image: ${PRINT_PORTAL_IMAGE:-ghcr.io/hzrd149/napplet-print-portal:latest}
+    build: .
+    init: true # reaps cupsd and forwards stop signals
+    restart: unless-stopped
+    stop_grace_period: 4m # lets a blob download and its CUPS handoff finish
+    environment:
+      # Your npub: the server's owner, set on first start only.
+      OWNER: ${OWNER:-}
+      # One driverless (IPP Everywhere) queue per printer: name=ipp://address/path, comma-separated.
+      CUPS_PRINTERS: ${CUPS_PRINTERS:?set CUPS_PRINTERS, e.g. office=ipp://192.168.1.50/ipp/print}
+      RELAY: ${RELAY:-}
+      MAX_BLOB_MIB: ${MAX_BLOB_MIB:-50}
+    volumes:
+      - data:/data # portal.sqlite and server.key, the server's identity: keep it
+    # Docker's bridge network reaches LAN printers by IP address or DNS name, but
+    # not by mDNS (.local) names; for those, uncomment:
+    # network_mode: host
+
+volumes:
+  data:
