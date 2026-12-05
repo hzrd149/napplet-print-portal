@@ -3,7 +3,7 @@
   import { intent } from '@napplet/sdk';
   import { intentServer, NAPPLET_NADDR, PAJA_URL, pajaIntentLink, PRINT_OPEN, printOpenUri } from '../intent.js';
   import ShareDialog from './ShareDialog.svelte';
-  import { ACCEPT, client, FsPickerUnavailable, loadRecent, mib, pickDocument, readDocumentFile, saveRecent, uploadBlob, type LoginStep, type PickedFile } from '../api.js';
+  import { ACCEPT, client, FsPickerUnavailable, loadRecent, mib, pickDocument, readDocumentFile, saveRecent, sizeProblem, uploadBlob, type LoginStep, type PickedFile } from '../api.js';
   import type { BlobRef } from '../blob.js';
   import ProgressDialog from './ProgressDialog.svelte';
   import Preview from './Preview.svelte';
@@ -70,6 +70,8 @@
   let maxBlob = $state(0);
   const canUpload = runtimeHasDomain('upload');
   const maxFile = $derived(canUpload && maxBlob > MAX_BYTES ? maxBlob : MAX_BYTES);
+  // Checked against the current server, so the warning follows a reconnect or a changed limit.
+  const tooLarge = $derived(file ? sizeProblem(file.bytes.length, maxBlob, canUpload) : '');
   const sizeNote = $derived(
     maxBlob > MAX_BYTES && !canUpload ? ` (this shell cannot upload larger files; the server takes up to ${mib(maxBlob)})` : '',
   );
@@ -111,7 +113,7 @@
     if (fsPicker) {
       await act(async () => {
         try {
-          file = await pickDocument(maxFile);
+          file = await pickDocument();
           attempted = false;
         } catch (e) {
           if (!(e instanceof FsPickerUnavailable)) throw e;
@@ -321,7 +323,7 @@
     edit();
   }
   async function print() {
-    if (!file || !printer || unsupported) return;
+    if (!file || !printer || unsupported || tooLarge) return;
     const { id, digest, bytes } = file;
     // After a lost submit response retry the identical operation, not a new upload/job.
     if (!attempted && bytes.length > MAX_BYTES) {
@@ -456,14 +458,14 @@
               input.value = '';
               if (chosen)
                 act(async () => {
-                  file = await readDocumentFile(chosen, maxFile);
+                  file = await readDocumentFile(chosen);
                   attempted = false;
                 });
             }}
           />
         {/if}
         <span class="ellipsis grow dim" title={file?.name}>
-          {file ? `${file.name} (${Math.ceil(file.bytes.length / 1024)} KB)` : 'No file selected'}
+          {file ? `${file.name} (${file.bytes.length > 1048576 ? mib(file.bytes.length) : `${Math.ceil(file.bytes.length / 1024)} KB`})` : 'No file selected'}
         </span>
       </div>
       {#if file}
@@ -473,13 +475,14 @@
             {printer} cannot print {file.format.label} files. It accepts {describe(accepted)}.
           </p>
         {/if}
+        {#if tooLarge}<p class="warn" role="alert">{tooLarge}</p>{/if}
       {:else}
         <p class="dim">Accepts {describe(accepted)}, up to {mib(maxFile)}{sizeNote}.</p>
       {/if}
       {#if caps}<PrintOptions {caps} bind:options={jobOptions} disabled={attempted} />{/if}
       {#if progress !== undefined}<progress max="1" value={progress}></progress>{/if}
       <div class="row">
-        <button disabled={!file || !printer || unsupported || pagesInvalid} onclick={() => act(print)}>
+        <button disabled={!file || !printer || unsupported || !!tooLarge || pagesInvalid} onclick={() => act(print)}>
           {attempted ? 'Retry same job' : 'Print'}
         </button>
       </div>

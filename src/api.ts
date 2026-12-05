@@ -56,8 +56,15 @@ export function client(address: string, user: string) {
 /** The shell's NAP-FS picker failed for a reason other than the user cancelling. */
 export class FsPickerUnavailable extends Error {}
 
-/** Pick a document through the shell's NAP-FS file dialog; `maxBytes` is the largest the print server and shell can take. */
-export async function pickDocument(maxBytes = MAX_BYTES) {
+/**
+ * The most the napplet reads into memory. Files over the print server's limit
+ * but under this are still picked, so the Print tab can explain why they
+ * cannot be printed; only this ceiling refuses at pick time.
+ */
+export const READ_LIMIT = 256 * 1024 * 1024;
+
+/** Pick a document through the shell's NAP-FS file dialog. */
+export async function pickDocument() {
   let entries;
   try {
     ({ entries } = await fs.pickFile({
@@ -72,7 +79,7 @@ export async function pickDocument(maxBytes = MAX_BYTES) {
   }
   const entry = entries[0];
   if (!entry) throw Error('No file selected');
-  const size = checkSize((await fs.stat(entry.path)).size, maxBytes);
+  const size = checkSize((await fs.stat(entry.path)).size);
   const bytes = new Uint8Array(size);
   let offset = 0;
   while (offset < size) {
@@ -90,8 +97,8 @@ export async function pickDocument(maxBytes = MAX_BYTES) {
 export const ACCEPT = FORMATS.flatMap((f) => [f.mime, ...f.extensions]).join(',');
 
 /** Read a document from a plain `<input type="file">`, for shells without NAP-FS. */
-export async function readDocumentFile(file: File, maxBytes = MAX_BYTES) {
-  checkSize(file.size, maxBytes);
+export async function readDocumentFile(file: File) {
+  checkSize(file.size);
   return picked(file.name, new Uint8Array(await file.arrayBuffer()));
 }
 
@@ -99,10 +106,20 @@ export type PickedFile = Awaited<ReturnType<typeof picked>>;
 
 export const mib = (bytes: number) => `${Math.floor((bytes / 1048576) * 10) / 10} MiB`;
 
-function checkSize(size: number | undefined, maxBytes: number) {
+function checkSize(size: number | undefined) {
   if (!size) throw Error('That file is empty');
-  if (size > maxBytes) throw Error(`Choose a file up to ${mib(maxBytes)}`);
+  if (size > READ_LIMIT) throw Error(`This file is too large to open here; choose one up to ${mib(READ_LIMIT)}`);
   return size;
+}
+
+/** Why a file of `size` bytes cannot be printed on this server and shell, or '' when it can. */
+export function sizeProblem(size: number, maxBlob: number, canUpload: boolean) {
+  if (size <= MAX_BYTES) return '';
+  if (maxBlob > MAX_BYTES && !canUpload)
+    return `This file is ${mib(size)}. The print server takes files up to ${mib(maxBlob)}, but this shell cannot upload files over ${mib(MAX_BYTES)}.`;
+  if (maxBlob < MAX_BYTES) return `This file is ${mib(size)}. This print server takes files up to ${mib(MAX_BYTES)}.`;
+  if (size > maxBlob) return `This file is ${mib(size)}. This print server takes files up to ${mib(maxBlob)}.`;
+  return '';
 }
 
 /**
