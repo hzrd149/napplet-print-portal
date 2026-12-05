@@ -38,7 +38,7 @@ Error messages that any authenticated tool may return:
 | `public` | Any session key; no login needed. |
 | `user` | A session logged in as an **enabled** account. |
 | `admin` | As `user`, and the account has `admin = 1`. |
-| `owner` | As `user`, and the account is the server owner (exactly one per server). |
+| `owner` | As `user`, and the account is the server owner (exactly one per server, chosen by the operator's configuration at startup). |
 
 The level is checked again on every call against the current database row, so revoking a right takes effect immediately.
 

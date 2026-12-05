@@ -62,10 +62,7 @@ export class Portal {
     db.exec(`PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;
       CREATE TABLE IF NOT EXISTS users(pubkey TEXT PRIMARY KEY, admin INTEGER NOT NULL DEFAULT 0,
         enabled INTEGER NOT NULL DEFAULT 1, printers TEXT NOT NULL DEFAULT '', daily_jobs INTEGER NOT NULL DEFAULT 10);
-      CREATE TABLE IF NOT EXISTS server_owner(singleton INTEGER PRIMARY KEY CHECK(singleton=1),
-        pubkey TEXT NOT NULL REFERENCES users(pubkey));
-      CREATE VIEW IF NOT EXISTS accounts AS SELECT users.*,
-        EXISTS(SELECT 1 FROM server_owner o WHERE o.pubkey=users.pubkey) AS owner FROM users;
+      DROP VIEW IF EXISTS main.accounts; DROP TABLE IF EXISTS server_owner;
       CREATE TABLE IF NOT EXISTS uploads(id TEXT PRIMARY KEY,owner TEXT,size INTEGER,digest TEXT,expires INTEGER);
       CREATE TABLE IF NOT EXISTS chunks(upload TEXT REFERENCES uploads(id) ON DELETE CASCADE, pos INTEGER, data BLOB, PRIMARY KEY(upload,pos));
       CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,owner TEXT,printer TEXT,status TEXT,created INTEGER,cups_id INTEGER);
@@ -75,6 +72,14 @@ export class Portal {
     if (!columns.includes('reason')) db.exec('ALTER TABLE jobs ADD COLUMN reason TEXT');
     const uploadColumns = db.query<{ name: string }, []>('PRAGMA table_info(uploads)').all().map((c) => c.name);
     if (!uploadColumns.includes('blob')) db.exec('ALTER TABLE uploads ADD COLUMN blob TEXT');
+    this.accountsView();
+  }
+  /** The server owner, from OWNER on every start; null until `setOwner`. Never stored. */
+  owner: string | null = null;
+  /** `accounts` is `users` plus the `owner` flag, as a per-connection view over the configured owner. */
+  private accountsView() {
+    this.db.exec(`DROP VIEW IF EXISTS temp.accounts;
+      CREATE TEMP VIEW accounts AS SELECT users.*, ${this.owner ? `users.pubkey='${this.owner}'` : '0'} AS owner FROM users`);
   }
   /** What `printer` supports, cached for a minute; a failed lookup is not cached. */
   capabilities(printer: string) {
@@ -89,17 +94,22 @@ export class Portal {
     });
     return value;
   }
-  bootstrap(pubkey: string) {
-    this.db
-      .transaction(() => {
-        if (this.db.query('SELECT 1 FROM server_owner').get()) return;
-        if (!this.db.query('SELECT 1 FROM users LIMIT 1').get())
-          this.db.run('INSERT INTO users(pubkey,admin) VALUES (?,1)', [pubkey]);
-        if (!this.db.query('SELECT 1 FROM users WHERE pubkey=? AND enabled=1 AND admin=1').get(pubkey))
-          throw Error('To upgrade this database, choose an existing enabled administrator as owner.');
-        this.db.run('INSERT INTO server_owner VALUES(1,?)', [pubkey]);
-      })
-      .immediate();
+  /**
+   * Make `pubkey` (hex) the owner for this process: the configuration is the source of truth.
+   * The owner's account is created, or enabled and made an admin, so they can always sign in.
+   * A previous owner keeps their account as it was, without owner rights.
+   */
+  setOwner(pubkey: string) {
+    if (!/^[0-9a-f]{64}$/.test(pubkey)) throw Error('Invalid owner: expected a hex public key');
+    const before = this.db.query<Account, [string]>('SELECT * FROM users WHERE pubkey=?').get(pubkey);
+    this.db.run(
+      'INSERT INTO users(pubkey,admin,enabled) VALUES(?,1,1) ON CONFLICT(pubkey) DO UPDATE SET admin=1,enabled=1',
+      [pubkey],
+    );
+    if (!before) console.log(`Created an account for the owner ${who(pubkey)}`);
+    else if (!before.admin || !before.enabled) console.log(`Enabled the owner ${who(pubkey)} as an administrator`);
+    this.owner = pubkey;
+    this.accountsView();
   }
   user(key: string) {
     const user = this.db.query<Account, [string]>('SELECT * FROM accounts WHERE pubkey=?').get(key);

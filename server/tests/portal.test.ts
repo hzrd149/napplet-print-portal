@@ -39,7 +39,7 @@ test('two accounts: provision, authenticate, upload, retry, cancel and revoke', 
     serverKey = getPublicKey(generateSecretKey());
   const admin = getPublicKey(alice),
     user = getPublicKey(bob);
-  portal.bootstrap(admin);
+  portal.setOwner(admin);
   const server = makeServer(portal, serverKey);
   const client = new Client({ name: 'test', version: '1' });
   const [a, b] = InMemoryTransport.createLinkedPair();
@@ -200,7 +200,7 @@ test('a confirmed rejection frees quota; an uncertain handoff remains idempotent
     finished: async () => { throw Error('Scheduler unavailable'); },
   });
   const user = getPublicKey(generateSecretKey());
-  portal.bootstrap(user);
+  portal.setOwner(user);
   portal.edit(user, user, { printers: ['office'], daily_jobs: 1 });
 
   function stage() {
@@ -229,4 +229,37 @@ test('a confirmed rejection frees quota; an uncertain handoff remains idempotent
   expect(await portal.printerStats()).toEqual([{ name: 'office', active: 1, today: 1 }]);
   await expect(portal.submit(user, stage(), 'office')).rejects.toThrow('Daily job quota reached');
   expect(submissions).toBe(2);
+});
+
+test('the configured owner is the owner: a new OWNER takes over, and nothing about it is stored', () => {
+  using db = new Database(':memory:');
+  // A v0.1.0 database recorded its owner in server_owner; that table is dropped.
+  const legacy = getPublicKey(generateSecretKey());
+  db.exec(`CREATE TABLE users(pubkey TEXT PRIMARY KEY, admin INTEGER NOT NULL DEFAULT 0,
+      enabled INTEGER NOT NULL DEFAULT 1, printers TEXT NOT NULL DEFAULT '', daily_jobs INTEGER NOT NULL DEFAULT 10);
+    CREATE TABLE server_owner(singleton INTEGER PRIMARY KEY CHECK(singleton=1), pubkey TEXT NOT NULL REFERENCES users(pubkey));
+    CREATE VIEW accounts AS SELECT users.*, EXISTS(SELECT 1 FROM server_owner o WHERE o.pubkey=users.pubkey) AS owner FROM users;`);
+  db.run('INSERT INTO users(pubkey,admin) VALUES(?,1)', [legacy]);
+  db.run('INSERT INTO server_owner VALUES(1,?)', [legacy]);
+  const queue = {
+    submit: async () => 1, formats: async () => [], capabilities: async () => NO_CAPABILITIES,
+    inspect: async () => ({ status: 'queued' }), finished: async () => new Map(),
+  };
+  const portal = new Portal(db, ['office'], queue);
+  expect(db.query("SELECT name FROM sqlite_master WHERE name IN ('server_owner','accounts')").all()).toEqual([]);
+  expect(() => portal.edit(legacy, legacy, { daily_jobs: 5 })).toThrow('Server owner required');
+
+  const first = getPublicKey(generateSecretKey()), second = getPublicKey(generateSecretKey());
+  portal.setOwner(first);
+  expect(portal.user(first)).toMatchObject({ admin: 1, enabled: 1, owner: 1 });
+  portal.edit(first, second, { create: true, enabled: false });
+
+  // Restart with a different OWNER: they are enabled, made an admin and take over.
+  const restarted = new Portal(db, ['office'], queue);
+  restarted.setOwner(second);
+  expect(restarted.user(second)).toMatchObject({ admin: 1, enabled: 1, owner: 1 });
+  expect(restarted.user(first)).toMatchObject({ admin: 1, owner: 0 });
+  expect(() => restarted.edit(first, second, { daily_jobs: 1 })).toThrow('Server owner required');
+  restarted.edit(second, first, { admin: false });
+  expect(restarted.user(first).admin).toBe(0);
 });

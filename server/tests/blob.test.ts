@@ -107,7 +107,7 @@ test('large documents arrive as encrypted blobs within the server limit', async 
     },
   });
   const owner = getPublicKey(generateSecretKey());
-  portal.bootstrap(owner);
+  portal.setOwner(owner);
   portal.grant(owner, 'office', owner, true);
   expect(portal.maxBlobBytes).toBe(4 * 1048576);
 
@@ -144,7 +144,7 @@ test('large documents arrive as encrypted blobs within the server limit', async 
 
   // A server with downloads off refuses blobs outright.
   const off = new Portal(new Database(':memory:'), ['office'], queue);
-  off.bootstrap(owner);
+  off.setOwner(owner);
   off.grant(owner, 'office', owner, true);
   expect(off.maxBlobBytes).toBe(0);
   expect(() => off.begin(owner, crypto.randomUUID(), plain.length, digest, blob)).toThrow('does not download');

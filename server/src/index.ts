@@ -30,17 +30,14 @@ export async function serve(printers: string, owner?: string, options: { cvmKey?
   mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
   const db = new Database(join(DATA_DIR, 'portal.sqlite'));
   const portal = new Portal(db, queues, cups, blobs);
-  if (!db.query('SELECT 1 FROM server_owner').get()) {
-    if (!owner) throw Error('Set the server owner once: pass a public key after `serve` or set OWNER.');
-    let pubkey: string;
-    try {
-      pubkey = parsePubkey(owner);
-    } catch {
-      throw Error('Invalid owner: expected an npub, nprofile or 64-character hex public key.');
-    }
-    portal.bootstrap(pubkey);
+  if (!owner) throw Error('Set the server owner: pass a public key after `serve` or set OWNER.');
+  let ownerKey: string;
+  try {
+    ownerKey = parsePubkey(owner);
+  } catch {
+    throw Error('Invalid owner: expected an npub, nprofile or 64-character hex public key.');
   }
-  const ownerKey = db.query<{ pubkey: string }, []>('SELECT pubkey FROM server_owner').get()!.pubkey;
+  portal.setOwner(ownerKey);
   console.log(`Starting: printers ${queues.join(', ')}; owner ${who(ownerKey)}; data ${DATA_DIR}; relays ${relays.join(', ')}; ${blobs ? `downloads up to ${maxBlobMib} MiB` : 'downloads off'}`);
   const known = await listQueues();
   if (!known) console.log(`CUPS is not reachable at ${process.env.CUPS_SOCKET ?? '/run/cups/cups.sock'}; jobs will fail until it is`);

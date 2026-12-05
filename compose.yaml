@@ -8,7 +8,7 @@ services:
     restart: unless-stopped
     stop_grace_period: 4m # lets a blob download and its CUPS handoff finish
     environment:
-      # Your npub: the server's owner, set on first start only.
+      # Your npub: the server's owner, read on every start (required).
       OWNER: ${OWNER:-}
       # Either let the container run its own CUPS, with one driverless (IPP Everywhere)
       # queue per printer: name=ipp://address/path, comma-separated...

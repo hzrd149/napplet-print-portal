@@ -18,7 +18,7 @@ function cvmCommand() {
 cli.action(() => { cli.showHelp(); })
   .command('serve', cvmCommand())
   .arguments('[owner:string]')
-  .description('Start the server. To initialize ownership, pass a public key or set OWNER (formerly FIRST_ADMIN).')
+  .description('Start the server. Pass the owner\'s public key or set OWNER (formerly FIRST_ADMIN); it is read on every start.')
   .option('--printers <queues:string>', 'Comma-separated CUPS queue names (overrides PRINTERS).')
   .option(
     '--max-blob-mib <mib:number>',
